@@ -20,7 +20,7 @@ function draw() {
     const card = el("article", "card");
     let pic;
     if (p.img) { pic = el("img"); pic.src = p.img; pic.alt = p.name; } else pic = el("div", "pic", p.name[0]);
-    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), el("div", "sm", p.seller), btn("Savatga", () => change(p.id, 1), "main"));
+    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), el("div", "sm", p.seller), p.url ? Object.assign(el("a", "buy", "Buyurtma berish"), { href: p.url, target: "_blank", rel: "noopener" }) : btn("Savatga", () => change(p.id, 1), "main"));
     return card;
   }));
   $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";

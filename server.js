@@ -6,7 +6,7 @@ if (PASSWORD.length < 10) { console.error("ADMIN_PASSWORD kamida 10 ta belgidan 
 const dir = process.env.DATA_DIR || path.join(__dirname, "data");
 fs.mkdirSync(dir, { recursive: true });
 const db = new DatabaseSync(path.join(dir, "shop.db"));
-db.exec(`CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER);
+db.exec(`CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, created INTEGER, name TEXT, phone TEXT, addr TEXT, items TEXT, total INTEGER, status INTEGER DEFAULT 0);`);
 
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -21,6 +21,12 @@ function product(b, withImage) {
   const img = withImage && b.img ? String(b.img) : "";
   if (img && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
   return [text(b.name, 80), price, b.cat, text(b.seller, 80), img];
+}
+// Buyurtma havolasini faqat admin qo'ya oladi.
+function link(v) {
+  v = typeof v === "string" ? v.trim() : "";
+  if (v && (v.length > 300 || !/^https:\/\/\S+$/.test(v))) throw new Bad("Havola https:// bilan boshlanishi kerak.");
+  return v;
 }
 
 // Bitta IP manzildan so'rovlar soni cheklanadi.
@@ -47,7 +53,7 @@ async function body(req) {
 
 async function api(req, url, ip) {
   const route = req.method + " " + url.pathname;
-  if (route === "GET /api/products") return { cats: CATS, products: q("SELECT id,name,price,cat,seller,img FROM products WHERE approved=1 ORDER BY id DESC") };
+  if (route === "GET /api/products") return { cats: CATS, products: q("SELECT id,name,price,cat,seller,img,url FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     limit("o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -72,9 +78,9 @@ async function api(req, url, ip) {
   if (route === "GET /api/admin/data") return { cats: CATS, products: q("SELECT * FROM products ORDER BY approved, id DESC"), orders: q("SELECT * FROM orders ORDER BY id DESC LIMIT 500").map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req) : {};
   if (route === "POST /api/admin/product") {
-    const f = product(b, true);
-    if (b.id) run("UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,approved=1 WHERE id=?", ...f, Number(b.id));
-    else run("INSERT INTO products(name,price,cat,seller,img,approved) VALUES(?,?,?,?,?,1)", ...f);
+    const f = [...product(b, true), link(b.url)];
+    if (b.id) run("UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,approved=1 WHERE id=?", ...f, Number(b.id));
+    else run("INSERT INTO products(name,price,cat,seller,img,url,approved) VALUES(?,?,?,?,?,?,1)", ...f);
   } else if (route === "POST /api/admin/delete") run("DELETE FROM products WHERE id=?", Number(b.id) || 0);
   else if (route === "POST /api/admin/status") {
     if (![0, 1, 2, 3].includes(b.status)) throw new Bad("Holat noto'g'ri.");

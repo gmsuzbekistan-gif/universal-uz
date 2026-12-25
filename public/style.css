@@ -21,3 +21,4 @@ button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
 dialog{width:min(440px,calc(100% - 24px));max-height:85%;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:16px}
 dialog::backdrop{background:#0008}
 .pad{padding-block:14px}
+a.buy{margin-top:auto;display:block;text-align:center;text-decoration:none;border-radius:8px;padding:9px 12px;background:var(--accent);color:var(--on)}
