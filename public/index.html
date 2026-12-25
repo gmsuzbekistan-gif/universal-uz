@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UNIVERSAL.UZ</title><link rel="stylesheet" href="/style.css"></head>
 <body>
-<header><div class="wrap top"><h1>UNIVERSAL.UZ</h1><button id="sellBtn">E'lon berish</button><button class="main" id="cartBtn">Savat (0)</button><input id="q" type="search" placeholder="Mahsulot qidirish" aria-label="Qidirish"></div></header>
-<main class="wrap"><div class="chips" id="chips"></div><p class="sm" id="msg" role="status">Yuklanmoqda...</p><div class="grid" id="grid"></div></main>
+<header><div class="wrap top"><h1>UNIVERSAL<b>.UZ</b></h1><button id="sellBtn">E'lon berish</button><button class="main" id="cartBtn">Savat (0)</button><input id="q" type="search" placeholder="Mahsulot qidirish" aria-label="Qidirish"></div></header>
+<main class="wrap"><section class="hero"><h2>Hamma narsa bir joyda</h2><p>Mahsulotni tanlang va ro'yxatdan o'tmasdan buyurtma bering.</p></section><div class="chips" id="chips"></div><p class="sm" id="msg" role="status">Yuklanmoqda...</p><div class="grid" id="grid"></div></main>
+<footer><div class="wrap">UNIVERSAL.UZ marketpleysi</div></footer>
 <dialog id="cartD"><div class="col"><div class="row"><h2>Savat</h2><button data-x>Yopish</button></div><div id="items" class="col"></div>
 <form id="order" class="col"><input name="name" required maxlength="60" placeholder="Ismingiz"><input name="phone" required maxlength="30" type="tel" placeholder="Telefon raqam"><input name="addr" required maxlength="160" placeholder="Manzil"><span class="sm">Ma'lumotlaringiz buyurtmani yetkazish uchun sayt egasiga yuboriladi.</span><button class="main">Buyurtma berish</button></form><p id="omsg" role="status"></p></div></dialog>
 <dialog id="sellD"><form id="sell" class="col"><div class="row"><h2>Sotuvga so'rov</h2><button type="button" data-x>Yopish</button></div><input name="name" required maxlength="80" placeholder="Mahsulot nomi"><input name="price" required type="number" min="1" placeholder="Narxi (so'm)"><select name="cat" id="cat" aria-label="Turkum"></select><input name="seller" required maxlength="80" placeholder="Ismingiz va telefoningiz"><button class="main">Yuborish</button><p id="smsg" role="status"></p></form></dialog>
