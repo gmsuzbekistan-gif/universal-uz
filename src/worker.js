@@ -1,0 +1,121 @@
+// UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
+const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
+class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
+const text = (v, max) => { v = typeof v === "string" ? v.trim() : ""; if (!v || v.length > max) throw new Bad("Maydonlarni tekshiring."); return v; };
+function product(b, withImage) {
+  const price = Number(b.price);
+  if (!Number.isSafeInteger(price) || price < 1 || price > 1e10) throw new Bad("Narx noto'g'ri.");
+  if (!CATS.includes(b.cat)) throw new Bad("Turkum noto'g'ri.");
+  const img = withImage && b.img ? String(b.img) : "";
+  if (img && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
+  return [text(b.name, 80), price, b.cat, text(b.seller, 80), img];
+}
+// Buyurtma havolasini faqat admin qo'ya oladi.
+function link(v) {
+  v = typeof v === "string" ? v.trim() : "";
+  if (v && (v.length > 300 || !/^https:\/\/\S+$/.test(v))) throw new Bad("Havola https:// bilan boshlanishi kerak.");
+  return v;
+}
+
+const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '')",
+  "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, created INTEGER, name TEXT, phone TEXT, addr TEXT, items TEXT, total INTEGER, status INTEGER DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
+];
+let ready = false;
+const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
+const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
+
+// Bitta IP manzildan so'rovlar soni cheklanadi.
+async function count(env, key, ms) {
+  return (await all(env, "SELECT COUNT(*) AS n FROM hits WHERE k=? AND t>?", key, Date.now() - ms))[0].n;
+}
+async function hit(env, key) {
+  await run(env, "DELETE FROM hits WHERE t<?", Date.now() - 3600e3);
+  await run(env, "INSERT INTO hits(k,t) VALUES(?,?)", key, Date.now());
+}
+async function limit(env, key, max, ms) {
+  if (await count(env, key, ms) >= max) throw new Bad("Juda ko'p urinish. Birozdan keyin qayta urinib ko'ring.", 429);
+  await hit(env, key);
+}
+async function requireAdmin(req, env, ip) {
+  const password = env.ADMIN_PASSWORD || "";
+  if (password.length < 10) throw new Bad("ADMIN_PASSWORD sozlanmagan (kamida 10 belgi).", 503);
+  if (await count(env, "pw" + ip, 900e3) >= 10) throw new Bad("Juda ko'p noto'g'ri urinish. 15 daqiqa kuting.", 429);
+  const enc = new TextEncoder();
+  const given = Uint8Array.from(atob(req.headers.get("x-admin-password") || ""), c => c.charCodeAt(0));
+  const [a, b] = (await Promise.all([given, enc.encode(password)].map(v => crypto.subtle.digest("SHA-256", v)))).map(x => new Uint8Array(x));
+  if (a.reduce((diff, x, i) => diff | (x ^ b[i]), 0)) { await hit(env, "pw" + ip); throw new Bad("Parol noto'g'ri.", 401); }
+}
+async function body(req) {
+  const raw = await req.text();
+  if (raw.length > 500e3) throw new Bad("Ma'lumot juda katta.", 413);
+  try { const v = JSON.parse(raw); if (v && typeof v === "object") return v; } catch {}
+  throw new Bad("So'rov noto'g'ri.");
+}
+// Telegram sozlangan bo'lsa, egasiga xabar boradi.
+function notify(env, ctx, message) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
+  ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: message }),
+  }).then(r => r.ok || console.error("Telegram", r.status)).catch(() => console.error("Telegram ulanmadi")));
+}
+async function api(req, env, ctx, url, ip) {
+  const route = req.method + " " + url.pathname;
+  if (route === "GET /api/products") return { cats: CATS, products: await all(env, "SELECT id,name,price,cat,seller,img,url FROM products WHERE approved=1 ORDER BY id DESC") };
+  if (route === "POST /api/orders") {
+    await limit(env, "o" + ip, 10, 3600e3);
+    const b = await body(req);
+    if (!Array.isArray(b.items) || !b.items.length || b.items.length > 50) throw new Bad("Savat bo'sh.");
+    // Narx mijozdan emas, bazadan olinadi.
+    let total = 0;
+    const items = [];
+    for (const i of b.items) {
+      const p = (await all(env, "SELECT name,price FROM products WHERE id=? AND approved=1", Number(i?.id) || 0))[0], k = Number(i?.k);
+      if (!p || !Number.isInteger(k) || k < 1 || k > 100) throw new Bad("Savatdagi mahsulot mavjud emas. Sahifani yangilang.");
+      total += p.price * k; items.push({ name: p.name, price: p.price, k });
+    }
+    const name = text(b.name, 60), phone = text(b.phone, 30), addr = text(b.addr, 160);
+    const r = await run(env, "INSERT INTO orders(created,name,phone,addr,items,total) VALUES(?,?,?,?,?,?)", Date.now(), name, phone, addr, JSON.stringify(items), total);
+    const id = r.meta.last_row_id;
+    notify(env, ctx, ["Yangi buyurtma №" + id, name + ", " + phone, addr, ...items.map(i => i.name + " × " + i.k), "Jami: " + total + " so'm"].join("\n"));
+    return { id, total };
+  }
+  if (route === "POST /api/requests") {
+    await limit(env, "r" + ip, 5, 3600e3);
+    const f = product(await body(req), false);
+    await run(env, "INSERT INTO products(name,price,cat,seller,img,approved) VALUES(?,?,?,?,?,0)", ...f);
+    notify(env, ctx, "Yangi sotuv so'rovi: " + f[0] + " (" + f[3] + ")");
+    return { ok: true };
+  }
+  if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
+  await requireAdmin(req, env, ip);
+  if (route === "GET /api/admin/data") return { cats: CATS, products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  const b = req.method === "POST" ? await body(req) : {};
+  if (route === "POST /api/admin/product") {
+    const f = [...product(b, true), link(b.url)];
+    if (b.id) await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,approved=1 WHERE id=?", ...f, Number(b.id));
+    else await run(env, "INSERT INTO products(name,price,cat,seller,img,url,approved) VALUES(?,?,?,?,?,?,1)", ...f);
+  } else if (route === "POST /api/admin/delete") await run(env, "DELETE FROM products WHERE id=?", Number(b.id) || 0);
+  else if (route === "POST /api/admin/status") {
+    if (![0, 1, 2, 3].includes(b.status)) throw new Bad("Holat noto'g'ri.");
+    await run(env, "UPDATE orders SET status=? WHERE id=?", b.status, Number(b.id) || 0);
+  } else throw new Bad("Topilmadi.", 404);
+  return { ok: true };
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    const reply = (status, data) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
+    try {
+      if (!ready) { await env.DB.batch(SCHEMA.map(sql => env.DB.prepare(sql))); ready = true; }
+      return reply(200, await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local"));
+    } catch (e) {
+      if (!(e instanceof Bad)) console.error(e);
+      return reply(e instanceof Bad ? e.code : 500, { error: e instanceof Bad ? e.message : "Serverda xatolik." });
+    }
+  },
+};

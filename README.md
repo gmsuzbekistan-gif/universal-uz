@@ -1,20 +1,17 @@
 # UNIVERSAL.UZ
 
-Kichik marketpleys: katalog, savat, buyurtma, sotuvchi so'rovlari va parolli boshqaruv paneli (`/admin`).
+Kichik marketpleys: katalog, savat, buyurtma, sotuvchi so'rovlari, parolli boshqaruv paneli (`/admin`) va Telegram xabarnomasi.
+Cloudflare Workers + D1 da, bepul tarif limitlari doirasida ishlaydi.
 
-## Ishga tushirish
+## Joylash
 
-Node.js 22.13 yoki yangiroq (25 dan past) kerak. Qo'shimcha paketlar yo'q.
+1. dash.cloudflare.com → **Workers & Pages → Create → Import a repository** → `universal-uz`.
+2. Loyiha nomi `universal-uz` bo'lsin. Build buyrug'i bo'sh, deploy buyrug'i `npx wrangler deploy`.
+3. Loyiha **Settings → Variables and Secrets** bo'limida **Secret** qo'shing:
+   - `ADMIN_PASSWORD` (kamida 10 belgi)
+   - ixtiyoriy: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
 
-    ADMIN_PASSWORD='uzun-va-maxfiy-parol' npm start
+Ma'lumotlar bazasi birinchi joylashda avtomatik yaratiladi (Cloudflare'ning beta imkoniyati).
+`main` tarmog'iga har bir push saytni avtomatik yangilaydi.
 
-## Render'ga joylash
-
-Render'da **New → Blueprint** ni tanlab, shu repozitoriyni ulang va `ADMIN_PASSWORD` kiriting.
-`render.yaml` pullik tarif va doimiy diskni so'raydi: bepul tarifda ma'lumotlar o'chib ketadi.
-
-Parolni hech qachon kodga yozmang.
-
-## Hali yo'q
-
-Onlayn to'lov, mijoz ro'yxatdan o'tishi, buyurtma haqida bildirishnoma, bazaning zaxira nusxasi.
+Parol va tokenlarni hech qachon kodga yozmang.
