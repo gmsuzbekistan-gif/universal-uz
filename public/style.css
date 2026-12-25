@@ -1,0 +1,23 @@
+:root{--bg:#f3f6f5;--card:#fff;--fg:#12231f;--muted:#5b6d68;--line:#d8e2df;--accent:#0b6e63;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1715;--card:#172320;--fg:#e8f0ee;--muted:#9bafa9;--line:#2a3a36;--accent:#4cc3b0;--on:#07201c;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding-inline:16px}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding-block:10px;z-index:2}
+.top,.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h1{font-size:22px;margin:0 auto 0 0;color:var(--accent)}h2{margin:0;font-size:18px}
+a{color:var(--accent)}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:9px 12px;max-width:100%}
+button{cursor:pointer}button.main{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+#q{width:100%}.chips{padding-block:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:12px;padding-bottom:24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;gap:6px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.card img,.pic{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+.pic{display:grid;place-items:center;font-size:48px;color:var(--accent);border:1px solid var(--line)}
+.card button{margin-top:auto}.price{font-weight:800;font-size:17px}.sm{color:var(--muted);font-size:13px}
+.col{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}.row>span{flex:1;min-width:0}
+dialog{width:min(440px,calc(100% - 24px));max-height:85%;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:16px}
+dialog::backdrop{background:#0008}
+.pad{padding-block:14px}

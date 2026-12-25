@@ -1,0 +1,61 @@
+const $ = id => document.getElementById(id);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const btn = (x, f, c) => { const b = el("button", c, x); b.type = "button"; b.onclick = f; return b; };
+const som = n => n.toLocaleString("ru-RU") + " so'm";
+let products = [], cats = [], cat = "Barchasi", cart = {};
+try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
+const saveCart = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
+
+async function send(url, data) {
+  const r = await fetch(url, data && { method: "POST", body: JSON.stringify(data) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+function draw() {
+  $("chips").replaceChildren(...["Barchasi", ...cats].map(c => { const b = btn(c, () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
+  const s = $("q").value.trim().toLowerCase();
+  const list = products.filter(p => (cat === "Barchasi" || p.cat === cat) && p.name.toLowerCase().includes(s));
+  $("grid").replaceChildren(...list.map(p => {
+    const card = el("article", "card");
+    let pic;
+    if (p.img) { pic = el("img"); pic.src = p.img; pic.alt = p.name; } else pic = el("div", "pic", p.name[0]);
+    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), el("div", "sm", p.seller), btn("Savatga", () => change(p.id, 1), "main"));
+    return card;
+  }));
+  $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";
+  drawCart();
+}
+function change(id, d) { cart[id] = Math.min(100, (cart[id] || 0) + d); if (cart[id] < 1) delete cart[id]; saveCart(); drawCart(); }
+function drawCart() {
+  let total = 0, count = 0; const rows = [];
+  for (const p of products) {
+    const k = cart[p.id]; if (!k) continue;
+    total += k * p.price; count += k;
+    const r = el("div", "row"); r.append(el("span", null, p.name + " × " + k), btn("−", () => change(p.id, -1)), btn("+", () => change(p.id, 1))); rows.push(r);
+  }
+  rows.push(el("div", "price", count ? "Jami: " + som(total) : "Savat bo'sh"));
+  $("items").replaceChildren(...rows); $("order").hidden = !count; $("cartBtn").textContent = "Savat (" + count + ")";
+}
+function submit(form, out, fn) {
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const b = form.querySelector(".main"); b.disabled = true; $(out).textContent = "Yuborilmoqda...";
+    try { $(out).textContent = await fn(Object.fromEntries(new FormData(form))); form.reset(); }
+    catch (err) { $(out).textContent = err.message || "Yuborilmadi. Qayta urinib ko'ring."; }
+    b.disabled = false;
+  };
+}
+submit($("order"), "omsg", async d => {
+  const items = products.filter(p => cart[p.id]).map(p => ({ id: p.id, k: cart[p.id] }));
+  const r = await send("/api/orders", { ...d, items });
+  cart = {}; saveCart(); drawCart();
+  return "Buyurtma №" + r.id + " qabul qilindi. Jami: " + som(r.total);
+});
+submit($("sell"), "smsg", async d => { await send("/api/requests", d); return "So'rov yuborildi. Tasdiqlangach saytda chiqadi."; });
+$("q").oninput = draw;
+$("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
+$("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
+document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
+send("/api/products").then(d => { products = d.products; cats = d.cats; $("cat").append(...cats.map(c => el("option", null, c))); draw(); })
+  .catch(() => $("msg").textContent = "Yuklab bo'lmadi. Sahifani yangilang.");

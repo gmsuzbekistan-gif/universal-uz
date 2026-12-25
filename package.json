@@ -1,0 +1,6 @@
+{
+  "name": "universal-uz",
+  "private": true,
+  "engines": { "node": ">=22.13 <25" },
+  "scripts": { "start": "node server.js" }
+}
