@@ -57,5 +57,8 @@ $("q").oninput = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
-send("/api/products").then(d => { products = d.products; cats = d.cats; $("cat").append(...cats.map(c => el("option", null, c))); draw(); })
+send("/api/products").then(d => { products = d.products; cats = d.cats;
+  for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
+    if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
+  $("cat").append(...cats.map(c => el("option", null, c))); draw(); })
   .catch(() => $("msg").textContent = "Yuklab bo'lmadi. Sahifani yangilang.");

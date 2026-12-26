@@ -10,6 +10,7 @@ Cloudflare Workers + D1 da, bepul tarif limitlari doirasida ishlaydi.
 3. Loyiha **Settings → Variables and Secrets** bo'limida **Secret** qo'shing:
    - `ADMIN_PASSWORD` (kamida 10 belgi)
    - ixtiyoriy: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+   - ixtiyoriy: `TELEGRAM_CHANNEL` (masalan `@kanalim`; bot kanalda administrator bo'lsin)
 
 Ma'lumotlar bazasi birinchi joylashda avtomatik yaratiladi (Cloudflare'ning beta imkoniyati).
 `main` tarmog'iga har bir push saytni avtomatik yangilaydi.

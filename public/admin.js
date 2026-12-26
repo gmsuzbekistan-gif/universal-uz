@@ -16,6 +16,7 @@ const act = async (fn, out = "msg") => { try { await fn(); $(out).textContent = 
 async function load() {
   const d = await send("/api/admin/data");
   if (!$("cat").options.length) $("cat").append(...d.cats.map(c => el("option", null, c)));
+  for (const i of $("social").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.social[i.name] || "";
   $("panel").hidden = false; $("login").hidden = true;
   $("orders").replaceChildren(...d.orders.map(o => {
     const c = el("div", "card"), sel = el("select");
@@ -47,6 +48,7 @@ const shrink = async file => {
   return c.toDataURL("image/jpeg", 0.8);
 };
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
+$("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
 $("refresh").onclick = () => act(load);
 $("add").onclick = () => open(null);
 $("close").onclick = () => $("formD").close();

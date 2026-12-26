@@ -21,6 +21,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '')",
   "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, created INTEGER, name TEXT, phone TEXT, addr TEXT, items TEXT, total INTEGER, status INTEGER DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
+  "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
 ];
 let ready = false;
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
@@ -61,9 +62,24 @@ function notify(env, ctx, message) {
     body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: message }),
   }).then(r => r.ok || console.error("Telegram", r.status)).catch(() => console.error("Telegram ulanmadi")));
 }
+const SOCIAL = ["instagram", "telegram", "youtube"];
+const social = async env => Object.fromEntries((await all(env, "SELECT k,v FROM settings")).map(r => [r.k, r.v]));
+// Yangi mahsulot Telegram kanaliga yuboriladi (TELEGRAM_CHANNEL sozlangan bo'lsa).
+function post(env, ctx, [name, price, , , img, url], site) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHANNEL) return;
+  const caption = name + "\n" + price + " so'm\nBuyurtma: " + (url || site);
+  const form = new FormData();
+  form.set("chat_id", env.TELEGRAM_CHANNEL);
+  if (img) {
+    form.set("photo", new Blob([Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0))], { type: "image/jpeg" }), "p.jpg");
+    form.set("caption", caption);
+  } else form.set("text", caption);
+  ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + (img ? "/sendPhoto" : "/sendMessage"), { method: "POST", body: form })
+    .then(r => r.ok || console.error("Telegram kanal", r.status)).catch(() => console.error("Telegram ulanmadi")));
+}
 async function api(req, env, ctx, url, ip) {
   const route = req.method + " " + url.pathname;
-  if (route === "GET /api/products") return { cats: CATS, products: await all(env, "SELECT id,name,price,cat,seller,img,url FROM products WHERE approved=1 ORDER BY id DESC") };
+  if (route === "GET /api/products") return { cats: CATS, social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -91,12 +107,17 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { cats: CATS, products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { cats: CATS, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req) : {};
-  if (route === "POST /api/admin/product") {
+  if (route === "POST /api/admin/social") {
+    const values = SOCIAL.map(k => [k, link(b[k])]);
+    for (const [k, v] of values) await run(env, "INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, v);
+  } else if (route === "POST /api/admin/product") {
     const f = [...product(b, true), link(b.url)];
+    const isNew = !b.id || (await all(env, "SELECT approved FROM products WHERE id=?", Number(b.id)))[0]?.approved === 0;
     if (b.id) await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,approved=1 WHERE id=?", ...f, Number(b.id));
     else await run(env, "INSERT INTO products(name,price,cat,seller,img,url,approved) VALUES(?,?,?,?,?,?,1)", ...f);
+    if (isNew) post(env, ctx, f, url.origin);
   } else if (route === "POST /api/admin/delete") await run(env, "DELETE FROM products WHERE id=?", Number(b.id) || 0);
   else if (route === "POST /api/admin/status") {
     if (![0, 1, 2, 3].includes(b.status)) throw new Bad("Holat noto'g'ri.");
