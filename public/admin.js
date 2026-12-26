@@ -49,6 +49,7 @@ const shrink = async file => {
 };
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
 $("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
+$("bot").onclick = async () => { if (await act(() => send("/api/admin/bot", {}), "botmsg")) $("botmsg").textContent = "Bot ulandi. Telegram'da botingizga /start yozing."; };
 $("refresh").onclick = () => act(load);
 $("add").onclick = () => open(null);
 $("close").onclick = () => $("formD").close();

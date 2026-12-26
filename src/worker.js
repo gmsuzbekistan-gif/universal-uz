@@ -1,4 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret } from "./bot.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 const text = (v, max) => { v = typeof v === "string" ? v.trim() : ""; if (!v || v.length > max) throw new Bad("Maydonlarni tekshiring."); return v; };
@@ -54,31 +55,26 @@ async function body(req) {
   try { const v = JSON.parse(raw); if (v && typeof v === "object") return v; } catch {}
   throw new Bad("So'rov noto'g'ri.");
 }
-// Telegram sozlangan bo'lsa, egasiga xabar boradi.
-function notify(env, ctx, message) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
-  ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: message }),
-  }).then(r => r.ok || console.error("Telegram", r.status)).catch(() => console.error("Telegram ulanmadi")));
-}
 const SOCIAL = ["instagram", "telegram", "youtube"];
 const social = async env => Object.fromEntries((await all(env, "SELECT k,v FROM settings")).map(r => [r.k, r.v]));
 // Yangi mahsulot Telegram kanaliga yuboriladi (TELEGRAM_CHANNEL sozlangan bo'lsa).
 function post(env, ctx, [name, price, , , img, url], site) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHANNEL) return;
+  if (!env.TELEGRAM_CHANNEL) return;
   const caption = name + "\n" + price + " so'm\nBuyurtma: " + (url || site);
-  const form = new FormData();
-  form.set("chat_id", env.TELEGRAM_CHANNEL);
-  if (img) {
-    form.set("photo", new Blob([Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0))], { type: "image/jpeg" }), "p.jpg");
-    form.set("caption", caption);
-  } else form.set("text", caption);
-  ctx.waitUntil(fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + (img ? "/sendPhoto" : "/sendMessage"), { method: "POST", body: form })
-    .then(r => r.ok || console.error("Telegram kanal", r.status)).catch(() => console.error("Telegram ulanmadi")));
+  ctx.waitUntil(img ? photo(env, env.TELEGRAM_CHANNEL, img, caption) : tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHANNEL, text: caption }));
+}
+// Egasiga shaxsiy xabar.
+function notify(env, ctx, text, markup) {
+  if (env.TELEGRAM_CHAT_ID) ctx.waitUntil(tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text, ...(markup && { reply_markup: markup }) }));
 }
 async function api(req, env, ctx, url, ip) {
   const route = req.method + " " + url.pathname;
+  if (route === "POST /api/telegram") {
+    if (!env.TELEGRAM_BOT_TOKEN || req.headers.get("x-telegram-bot-api-secret-token") !== await webhookSecret(env)) throw new Bad("Ruxsat yo'q.", 401);
+    const u = await body(req);
+    ctx.waitUntil(update(env, u, url.origin).catch(e => console.error(e)));
+    return { ok: true };
+  }
   if (route === "GET /api/products") return { cats: CATS, social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
@@ -93,9 +89,11 @@ async function api(req, env, ctx, url, ip) {
       total += p.price * k; items.push({ name: p.name, price: p.price, k });
     }
     const name = text(b.name, 60), phone = text(b.phone, 30), addr = text(b.addr, 160);
-    const r = await run(env, "INSERT INTO orders(created,name,phone,addr,items,total) VALUES(?,?,?,?,?,?)", Date.now(), name, phone, addr, JSON.stringify(items), total);
+    const user = await telegramUser(env, b.tg), list = JSON.stringify(items);
+    const r = await run(env, "INSERT INTO orders(created,name,phone,addr,items,total,tg) VALUES(?,?,?,?,?,?,?)", Date.now(), name, phone, addr, list, total, user);
     const id = r.meta.last_row_id;
-    notify(env, ctx, ["Yangi buyurtma №" + id, name + ", " + phone, addr, ...items.map(i => i.name + " × " + i.k), "Jami: " + total + " so'm"].join("\n"));
+    notify(env, ctx, "🔔 " + orderText({ id, name, phone, addr, items: list, total }), { inline_keyboard: [orderButtons(id)] });
+    if (user) ctx.waitUntil(tg(env, "sendMessage", { chat_id: user, text: "Buyurtmangiz №" + id + " qabul qilindi. Jami: " + total + " so'm" }));
     return { id, total };
   }
   if (route === "POST /api/requests") {
@@ -109,7 +107,10 @@ async function api(req, env, ctx, url, ip) {
   await requireAdmin(req, env, ip);
   if (route === "GET /api/admin/data") return { cats: CATS, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req) : {};
-  if (route === "POST /api/admin/social") {
+  if (route === "POST /api/admin/bot") {
+    if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
+    if (!await setup(env, url.origin)) throw new Bad("Telegram rad etdi. Tokenni tekshiring.");
+  } else if (route === "POST /api/admin/social") {
     const values = SOCIAL.map(k => [k, link(b[k])]);
     for (const [k, v] of values) await run(env, "INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, v);
   } else if (route === "POST /api/admin/product") {
@@ -121,7 +122,7 @@ async function api(req, env, ctx, url, ip) {
   } else if (route === "POST /api/admin/delete") await run(env, "DELETE FROM products WHERE id=?", Number(b.id) || 0);
   else if (route === "POST /api/admin/status") {
     if (![0, 1, 2, 3].includes(b.status)) throw new Bad("Holat noto'g'ri.");
-    await run(env, "UPDATE orders SET status=? WHERE id=?", b.status, Number(b.id) || 0);
+    await setStatus(env, Number(b.id) || 0, b.status);
   } else throw new Bad("Topilmadi.", 404);
   return { ok: true };
 }
@@ -132,7 +133,12 @@ export default {
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
     const reply = (status, data) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
     try {
-      if (!ready) { await env.DB.batch(SCHEMA.map(sql => env.DB.prepare(sql))); ready = true; }
+      if (!ready) {
+        await env.DB.batch(SCHEMA.map(sql => env.DB.prepare(sql)));
+        // Eski bazaga yangi ustun qo'shiladi; bor bo'lsa xato e'tiborsiz qoldiriladi.
+        await env.DB.prepare("ALTER TABLE orders ADD COLUMN tg INTEGER").run().catch(() => {});
+        ready = true;
+      }
       return reply(200, await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local"));
     } catch (e) {
       if (!(e instanceof Bad)) console.error(e);

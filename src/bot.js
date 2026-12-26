@@ -1,0 +1,134 @@
+// Telegram bot: katalog, do'kon oynasi, mijoz buyurtmalari va egasi uchun boshqaruv.
+export const STAT = ["Yangi", "Yuborildi", "Yakunlandi", "Bekor qilindi"];
+const som = n => Number(n).toLocaleString("ru-RU") + " so'm";
+const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
+const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const enc = new TextEncoder();
+export const webhookSecret = async env => hex(await crypto.subtle.digest("SHA-256", enc.encode("webhook:" + env.TELEGRAM_BOT_TOKEN)));
+const isOwner = (env, id) => !!env.TELEGRAM_CHAT_ID && String(id) === String(env.TELEGRAM_CHAT_ID).trim();
+
+export async function tg(env, method, data) {
+  if (!env.TELEGRAM_BOT_TOKEN) return false;
+  const form = data instanceof FormData;
+  try {
+    const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, {
+      method: "POST", headers: form ? undefined : { "content-type": "application/json" }, body: form ? data : JSON.stringify(data),
+    });
+    if (!r.ok) console.error("Telegram", method, r.status);
+    return r.ok;
+  } catch { console.error("Telegram ulanmadi"); return false; }
+}
+export function photo(env, chat, img, caption, markup) {
+  const form = new FormData();
+  form.set("chat_id", chat); form.set("caption", caption);
+  if (markup) form.set("reply_markup", JSON.stringify(markup));
+  form.set("photo", new Blob([Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0))], { type: "image/jpeg" }), "p.jpg");
+  return tg(env, "sendPhoto", form);
+}
+const say = (env, chat, text, rows) => tg(env, "sendMessage", { chat_id: chat, text, ...(rows && { reply_markup: { inline_keyboard: rows } }) });
+
+export const orderText = o => ["Buyurtma №" + o.id + " · " + STAT[o.status || 0], o.name + ", " + o.phone, o.addr,
+  ...JSON.parse(o.items).map(i => i.name + " × " + i.k), "Jami: " + som(o.total)].join("\n");
+export const orderButtons = id => [[1, "🚚 Yuborildi"], [2, "✅ Yakunlandi"], [3, "❌ Bekor"]].map(([s, t]) => ({ text: t, callback_data: "s:" + id + ":" + s }));
+
+// Do'kon oynasidan kelgan foydalanuvchini Telegram imzosi bo'yicha tekshiradi.
+export async function telegramUser(env, initData) {
+  if (!env.TELEGRAM_BOT_TOKEN || typeof initData !== "string" || initData.length > 4000) return null;
+  const p = new URLSearchParams(initData), hash = p.get("hash");
+  p.delete("hash");
+  const sign = async (key, msg) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), enc.encode(msg));
+  const key = await sign(enc.encode("WebAppData"), env.TELEGRAM_BOT_TOKEN);
+  const check = [...p].map(([k, v]) => k + "=" + v).sort().join("\n");
+  if (hex(await sign(key, check)) !== hash || Date.now() / 1000 - Number(p.get("auth_date")) > 86400) return null;
+  try { return JSON.parse(p.get("user")).id; } catch { return null; }
+}
+
+export async function setup(env, site) {
+  const ok = await tg(env, "setWebhook", { url: site + "/api/telegram", secret_token: await webhookSecret(env), allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
+  if (!ok) return false;
+  await tg(env, "setMyCommands", { commands: [{ command: "start", description: "Bosh menyu" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }] });
+  await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Do'kon", web_app: { url: site + "/" } } });
+  return true;
+}
+
+const shopButton = site => ({ text: "🛍 Do'konni ochish", web_app: { url: site + "/" } });
+async function menu(env, chat, site) {
+  const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "☎️ Aloqa", callback_data: "contact" }]];
+  if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
+  await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", rows);
+}
+async function categories(env, chat) {
+  const list = await all(env, "SELECT cat, COUNT(*) AS n FROM products WHERE approved=1 GROUP BY cat ORDER BY cat");
+  if (!list.length) return say(env, chat, "Hozircha mahsulot yo'q.");
+  await say(env, chat, "Turkumni tanlang:", list.map(c => [{ text: c.cat + " (" + c.n + ")", callback_data: "c:" + c.cat + ":0" }]));
+}
+async function category(env, chat, cat, page) {
+  const list = await all(env, "SELECT id,name,price FROM products WHERE approved=1 AND cat=? ORDER BY id DESC LIMIT 9 OFFSET ?", cat, page * 8);
+  const rows = list.slice(0, 8).map(p => [{ text: p.name + " · " + som(p.price), callback_data: "p:" + p.id }]);
+  const nav = [];
+  if (page) nav.push({ text: "← Oldingi", callback_data: "c:" + cat + ":" + (page - 1) });
+  if (list.length > 8) nav.push({ text: "Keyingi →", callback_data: "c:" + cat + ":" + (page + 1) });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: "🗂 Turkumlar", callback_data: "cats" }]);
+  await say(env, chat, cat, rows);
+}
+async function product(env, chat, id, site) {
+  const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0];
+  if (!p) return say(env, chat, "Bu mahsulot endi mavjud emas.");
+  const text = p.name + "\n" + som(p.price) + "\n" + p.seller;
+  const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", url: p.url } : shopButton(site)]] };
+  if (p.img) return photo(env, chat, p.img, text, markup);
+  await say(env, chat, text, markup.inline_keyboard);
+}
+async function myOrders(env, chat) {
+  const list = await all(env, "SELECT * FROM orders WHERE tg=? ORDER BY id DESC LIMIT 5", chat);
+  await say(env, chat, list.length ? list.map(orderText).join("\n\n") : "Sizda hali buyurtma yo'q. Do'konni bot ichidan ochib buyurtma bering.");
+}
+async function contact(env, chat) {
+  const s = await all(env, "SELECT k,v FROM settings WHERE v<>''");
+  await say(env, chat, s.length ? "Bizning sahifalar:" : "Aloqa ma'lumotlari hali kiritilmagan.", s.map(x => [{ text: x.k[0].toUpperCase() + x.k.slice(1), url: x.v }]));
+}
+async function admin(env, chat, site) {
+  const o = (await all(env, "SELECT SUM(status=0) AS new, COUNT(*) AS n, SUM(CASE WHEN status=2 THEN total ELSE 0 END) AS sum FROM orders"))[0];
+  const p = (await all(env, "SELECT SUM(approved=1) AS n, SUM(approved=0) AS wait FROM products"))[0];
+  await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
+    [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
+}
+
+export async function update(env, u, site) {
+  const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
+  if (!msg || !from || msg.chat.type !== "private") return;
+  const chat = msg.chat.id, data = cb?.data || "", cmd = (msg.text || "").split(/[ @]/)[0];
+  if (cb) await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
+  const [kind, a, b] = data.split(":");
+  if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat);
+  if (kind === "c") return category(env, chat, a, Math.max(0, Number(b) || 0));
+  if (kind === "p") return product(env, chat, Number(a) || 0, site);
+  if (kind === "my" || (!cb && cmd === "/buyurtmalar")) return myOrders(env, chat);
+  if (kind === "contact") return contact(env, chat);
+  if (kind === "admin" || kind === "new" || kind === "s") {
+    if (!isOwner(env, from.id)) return;
+    if (kind === "admin") return admin(env, chat, site);
+    if (kind === "new") {
+      const list = await all(env, "SELECT * FROM orders WHERE status=0 ORDER BY id LIMIT 10");
+      if (!list.length) return say(env, chat, "Yangi buyurtma yo'q.");
+      for (const o of list) await say(env, chat, orderText(o), [orderButtons(o.id)]);
+      return;
+    }
+    const status = Number(b);
+    if (![1, 2, 3].includes(status)) return;
+    await setStatus(env, Number(a) || 0, status);
+    const o = (await all(env, "SELECT * FROM orders WHERE id=?", Number(a) || 0))[0];
+    if (o) await tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: orderText(o), reply_markup: { inline_keyboard: [orderButtons(o.id)] } });
+    return;
+  }
+  return menu(env, chat, site);
+}
+// Holat o'zgarsa, mijozga (bot orqali buyurtma bergan bo'lsa) xabar boradi.
+export async function setStatus(env, id, status) {
+  const o = (await all(env, "SELECT tg,status FROM orders WHERE id=?", id))[0];
+  if (!o || o.status === status) return;
+  await run(env, "UPDATE orders SET status=? WHERE id=?", status, id);
+  if (o.tg) await say(env, o.tg, "Buyurtmangiz №" + id + " holati: " + STAT[status]);
+}

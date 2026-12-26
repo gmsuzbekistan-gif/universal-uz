@@ -1,4 +1,6 @@
 const $ = id => document.getElementById(id);
+// Do'kon Telegram ichida ochilsa, imzolangan ma'lumot manzilda keladi.
+const tgData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || "";
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const btn = (x, f, c) => { const b = el("button", c, x); b.type = "button"; b.onclick = f; return b; };
 const som = n => n.toLocaleString("ru-RU") + " so'm";
@@ -48,7 +50,7 @@ function submit(form, out, fn) {
 }
 submit($("order"), "omsg", async d => {
   const items = products.filter(p => cart[p.id]).map(p => ({ id: p.id, k: cart[p.id] }));
-  const r = await send("/api/orders", { ...d, items });
+  const r = await send("/api/orders", { ...d, items, tg: tgData });
   cart = {}; saveCart(); drawCart();
   return "Buyurtma №" + r.id + " qabul qilindi. Jami: " + som(r.total);
 });

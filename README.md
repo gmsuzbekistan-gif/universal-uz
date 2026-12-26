@@ -3,6 +3,10 @@
 Kichik marketpleys: katalog, savat, buyurtma, sotuvchi so'rovlari, parolli boshqaruv paneli (`/admin`) va Telegram xabarnomasi.
 Cloudflare Workers + D1 da, bepul tarif limitlari doirasida ishlaydi.
 
+## Telegram bot
+
+`TELEGRAM_BOT_TOKEN` va `TELEGRAM_CHAT_ID` qo'shing, so'ng `/admin` da **Botni ulash** tugmasini bosing.
+
 ## Joylash
 
 1. dash.cloudflare.com → **Workers & Pages → Create → Import a repository** → `universal-uz`.
