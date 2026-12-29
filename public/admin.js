@@ -46,7 +46,7 @@ async function load() {
   $("products").replaceChildren(...d.products.map(p => {
     const c = el("div", "card");
     const del = btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }));
-    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved === 2 ? "Kanalga chiqarilgan" : p.approved ? "Saytda" : "Tasdiq kutmoqda" + (p.place === "channel" ? " · kanalga" : p.place === "both" ? " · sayt va kanalga" : "")), ...(p.chek ? [el("div", "sm", "To'lov cheki:"), Object.assign(el("img"), { src: p.chek, alt: "To'lov cheki", className: "preview" })] : []), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
+    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved === 2 ? "Tasdiqlangan (saytda emas): " + p.place : p.approved ? "Saytda" : "Tasdiq kutmoqda: " + (p.place || "site")), ...(p.chek ? [el("div", "sm", "To'lov cheki:"), Object.assign(el("img"), { src: p.chek, alt: "To'lov cheki", className: "preview" })] : []), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
     return c;
   }));
   if (!d.products.length) $("products").append(el("p", "sm", "Hozircha mahsulot yo'q."));

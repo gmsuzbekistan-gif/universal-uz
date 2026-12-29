@@ -62,7 +62,7 @@ async function body(req, max = 500e3) {
   try { const v = JSON.parse(raw); if (v && typeof v === "object") return v; } catch {}
   throw new Bad("So'rov noto'g'ri.");
 }
-const adpay = async env => (await all(env, "SELECT card,holder,price,cprice FROM adpay WHERE id=1"))[0] || null;
+const adpay = async env => (await all(env, "SELECT card,holder,price,cprice,iprice,yprice FROM adpay WHERE id=1"))[0] || null;
 const SOCIAL = ["instagram", "telegram", "youtube"];
 const social = async env => Object.fromEntries((await all(env, "SELECT k,v FROM settings")).map(r => [r.k, r.v]));
 // Egasiga shaxsiy xabar.
@@ -109,8 +109,12 @@ async function api(req, env, ctx, url, ip) {
     await limit(env, "r" + ip, 5, 3600e3);
     const b = await body(req, 1e6);
     const f = product(b, true), ad = await adpay(env);
-    const place = ["channel", "both"].includes(b.place) && await channelName(env) ? b.place : "site";
-    const fee = ad && (place === "site" ? ad.price : (place === "both" ? ad.price : 0) + (ad.cprice || ad.price));
+    // Narxi kiritilgan joylargina tanlanadi; to'lov summasi serverda hisoblanadi.
+    const cost = { site: ad?.price, channel: ad?.cprice || ad?.price, instagram: ad?.iprice, youtube: ad?.yprice };
+    const open = { site: true, channel: !!await channelName(env), instagram: !!ad?.iprice, youtube: !!ad?.yprice };
+    const want = [...new Set(String(b.place || "site").split(","))].filter(k => open[k]);
+    if (!want.length) throw new Bad("Reklama qayerga chiqishini belgilang.");
+    const place = want.join(","), fee = ad && want.reduce((sum, k) => sum + cost[k], 0);
     const chek = typeof b.chek === "string" ? b.chek : "";
     if (chek && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(chek)) throw new Bad("Chek rasmi juda katta yoki noto'g'ri.");
     if (ad && !chek) throw new Bad("To'lov chekining rasmini yuklang.");
@@ -135,8 +139,8 @@ async function api(req, env, ctx, url, ip) {
     } else await run(env, "UPDATE banner SET url=? WHERE id=1", to);
   } else if (route === "POST /api/admin/adpay") {
     const chan = String(b.channel || "").trim().replace(/^(https?:\/\/)?t\.me\//, "@");
-    const cprice = b.cprice ? Number(b.cprice) : null;
-    if (cprice !== null && (!Number.isSafeInteger(cprice) || cprice < 1 || cprice > 1e9)) throw new Bad("Kanal reklamasi narxini tekshiring.");
+    const extra = ["cprice", "iprice", "yprice"].map(k => b[k] ? Number(b[k]) : null);
+    if (extra.some(v => v !== null && (!Number.isSafeInteger(v) || v < 1 || v > 1e9))) throw new Bad("Reklama narxini tekshiring.");
     if (chan) {
       if (!/^@[A-Za-z0-9_]{5,32}$/.test(chan)) throw new Bad("Kanal manzilini @kanal_nomi ko'rinishida yozing.");
       if (env.TELEGRAM_BOT_TOKEN && !await tg(env, "getChatAdministrators", { chat_id: chan })) throw new Bad("Avval botni shu kanalga administrator qilib qo'shing.");
@@ -148,7 +152,7 @@ async function api(req, env, ctx, url, ip) {
       if (!/^\d{16}$/.test(card)) throw new Bad("Karta raqami 16 ta raqam bo'lishi kerak.");
       if (!holder || holder.length > 60) throw new Bad("Karta egasining ismini yozing.");
       if (!Number.isSafeInteger(price) || price < 1 || price > 1e9) throw new Bad("Reklama narxini yozing.");
-      await run(env, "INSERT INTO adpay(id,card,holder,price,cprice) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET card=excluded.card, holder=excluded.holder, price=excluded.price, cprice=excluded.cprice", card, holder, price, cprice);
+      await run(env, "INSERT INTO adpay(id,card,holder,price,cprice,iprice,yprice) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET card=excluded.card, holder=excluded.holder, price=excluded.price, cprice=excluded.cprice, iprice=excluded.iprice, yprice=excluded.yprice", card, holder, price, ...extra);
     }
   } else if (route === "POST /api/admin/social") {
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
@@ -189,6 +193,8 @@ export default {
         await env.DB.prepare("ALTER TABLE products ADD COLUMN chek TEXT DEFAULT ''").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN place TEXT DEFAULT 'site'").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN cprice INTEGER").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE adpay ADD COLUMN iprice INTEGER").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE adpay ADD COLUMN yprice INTEGER").run().catch(() => {});
         // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),

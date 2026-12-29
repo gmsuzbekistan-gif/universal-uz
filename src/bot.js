@@ -36,7 +36,7 @@ export const orderButtons = id => [[1, "🚚 Yuborildi"], [2, "✅ Yakunlandi"],
 export async function adOffer(env, p) {
   const chat = env.TELEGRAM_CHAT_ID;
   if (!chat) return;
-  const info = ["📢 Yangi reklama taklifi №" + p.id, "", "Mahsulot: " + p.name, "Narxi: " + som(p.price), "Turkum: " + p.cat, "Sotuvchi: " + p.seller, "Qayerga: " + ({ channel: "Telegram kanal", both: "Sayt va kanal" }[p.place] || "Sayt"),
+  const info = ["📢 Yangi reklama taklifi №" + p.id, "", "Mahsulot: " + p.name, "Narxi: " + som(p.price), "Turkum: " + p.cat, "Sotuvchi: " + p.seller, "Qayerga: " + names(places(p.place)),
     p.fee ? "Reklama to'lovi: " + som(p.fee) : null, p.chek ? "\n⚠️ Tasdiqlashdan oldin kartangizga pul tushganini tekshiring." : null].filter(x => x !== null).join("\n");
   const markup = { inline_keyboard: [[{ text: "✅ Tasdiqlash", callback_data: "ap:" + p.id }, { text: "❌ Rad etish", callback_data: "rj:" + p.id }]] };
   if (p.img) await photo(env, chat, p.img, "Taklif №" + p.id + ": mahsulot rasmi");
@@ -53,16 +53,24 @@ export async function postChannel(env, p, link) {
   const text = [p.name, som(p.price), p.descr || null, p.seller ? "👤 " + p.seller : null, "🛒 " + link].filter(Boolean).join("\n");
   return p.img ? photo(env, chat, p.img, text) : tg(env, "sendMessage", { chat_id: chat, text });
 }
-// Reklama so'rovini tasdiqlaydi: saytga (approved=1), kanalga yoki ikkalasiga chiqaradi.
-// approved=2: faqat kanalda chiqqan, saytda ko'rinmaydi.
+export const PLACES = { site: "Sayt", channel: "Telegram kanal", instagram: "Instagram", youtube: "YouTube" };
+export const places = v => (v === "both" ? "site,channel" : v || "site").split(",").filter(k => PLACES[k]);
+const names = list => list.map(k => PLACES[k]).join(", ");
+// Reklama so'rovini tasdiqlaydi. Sayt va kanalga o'zi chiqadi; Instagram/YouTube uchun egasiga tayyor matn yuboriladi.
+// approved=2: saytda ko'rinmaydigan (faqat boshqa joylarga buyurtma qilingan) reklama.
 export async function publishAd(env, id, site) {
   const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=0", id))[0];
   if (!p) return null;
-  const place = p.place || "site";
-  const sent = place !== "site" && await postChannel(env, p, p.url || site);
-  if (place === "channel" && !sent) return { p, place, sent, failed: true };
-  await run(env, "UPDATE products SET approved=? WHERE id=? AND approved=0", place === "channel" ? 2 : 1, id);
-  return { p, place, sent };
+  const want = places(p.place), link = p.url || site;
+  const sent = want.includes("channel") && !!await postChannel(env, p, link);
+  if (want.includes("channel") && !sent && want.length === 1) return { p, failed: true };
+  await run(env, "UPDATE products SET approved=? WHERE id=? AND approved=0", want.includes("site") ? 1 : 2, id);
+  const manual = want.filter(k => k === "instagram" || k === "youtube");
+  if (manual.length && env.TELEGRAM_CHAT_ID) {
+    const text = ["📌 Qo'lda joylang: " + names(manual), "", p.name, som(p.price), p.descr || null, p.seller ? "👤 " + p.seller : null, "🛒 " + link].filter(x => x !== null).join("\n");
+    await (p.img ? photo(env, env.TELEGRAM_CHAT_ID, p.img, text) : tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text }));
+  }
+  return { p, done: names(want.filter(k => k === "site" || (k === "channel" && sent))), missed: want.includes("channel") && !sent, manual: names(manual) };
 }
 async function decide(env, chat, id, ok, site) {
   const done = "Bu taklif allaqachon ko'rib chiqilgan.";
@@ -75,8 +83,7 @@ async function decide(env, chat, id, ok, site) {
   const r = await publishAd(env, id, site);
   if (!r) return say(env, chat, done);
   if (r.failed) return say(env, chat, "Kanalga chiqmadi. Bot kanalda admin ekanini tekshirib, qayta bosing.");
-  const where = r.place === "site" ? "saytga" : r.place === "channel" ? "kanalga" : r.sent ? "saytga va kanalga" : "saytga (kanalga chiqmadi)";
-  await say(env, chat, "✅ Tasdiqlandi. \"" + r.p.name + "\" " + where + " chiqdi.");
+  await say(env, chat, ["✅ Tasdiqlandi: " + r.p.name, r.done ? "Chiqdi: " + r.done : null, r.missed ? "⚠️ Kanalga chiqmadi." : null, r.manual ? "Qo'lda joylashingiz kerak: " + r.manual : null].filter(Boolean).join("\n"));
 }
 
 // Do'kon oynasidan kelgan foydalanuvchini Telegram imzosi bo'yicha tekshiradi.

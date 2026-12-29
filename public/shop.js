@@ -52,10 +52,18 @@ const shrink = async file => {
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.8);
 };
+const picked = () => [...$("places").querySelectorAll("input:checked")].map(i => i.value);
+// Faqat egasi yoqqan joylar ko'rsatiladi.
+function showPlaces(d) {
+  const open = { site: true, channel: d.channel, instagram: !!d.ad?.iprice, youtube: !!d.ad?.yprice };
+  for (const l of $("places").querySelectorAll("label")) l.hidden = !open[l.dataset.p];
+  $("places").hidden = Object.values(open).filter(Boolean).length < 2;
+}
 function showPay(ad) {
   if (!ad) return;
-  const fee = () => { const v = $("place").value, c = ad.cprice || ad.price; $("payPrice").textContent = som(v === "site" ? ad.price : v === "channel" ? c : ad.price + c); };
-  $("place").onchange = fee; $("sell").addEventListener("reset", () => setTimeout(fee)); fee();
+  const cost = { site: ad.price, channel: ad.cprice || ad.price, instagram: ad.iprice, youtube: ad.yprice };
+  const fee = () => { $("payPrice").textContent = som(picked().reduce((sum, k) => sum + cost[k], 0)); };
+  $("places").onchange = fee; $("sell").addEventListener("reset", () => setTimeout(fee)); fee();
   $("payCard").textContent = ad.card.replace(/(\d{4})(?=\d)/g, "$1 ");
   $("payHolder").textContent = ad.holder;
   $("payCopy").onclick = () => navigator.clipboard.writeText(ad.card).then(() => $("payCopy").textContent = "✅ Nusxalandi").catch(() => {});
@@ -77,6 +85,7 @@ submit($("order"), "omsg", async d => {
   return "Buyurtma №" + r.id + " qabul qilindi. Jami: " + som(r.total);
 });
 submit($("sell"), "smsg", async d => {
+  d.place = picked().join(",");
   d.img = await shrink($("sellImg").files[0]); d.chek = await shrink($("chek").files[0]);
   await send("/api/requests", d); return "So'rov yuborildi. To'lov tekshirilgach saytda chiqadi.";
 });
@@ -92,7 +101,7 @@ send("/api/banner").then(d => {
   $("banner").hidden = false;
   document.querySelector(".hero").hidden = true; // banner bor bo'lsa, sarlavha takrorlanmaydi
 }).catch(() => {});
-send("/api/products").then(d => { products = d.products; cats = d.cats; showPay(d.ad); $("place").hidden = !d.channel;
+send("/api/products").then(d => { products = d.products; cats = d.cats; showPlaces(d); showPay(d.ad);
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));
