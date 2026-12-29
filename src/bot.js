@@ -209,7 +209,9 @@ export async function update(env, u, site) {
   const now = Date.now();
   await run(env, "INSERT INTO users(id,name,username,first,seen) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=excluded.username, seen=excluded.seen", from.id, fullName(from), from.username || "", now, now);
   const channel = isOwner(env, chat) ? "" : await needsSub(env, from.id);
-  if (channel) return say(env, chat, (kind === "check" ? "❌ Hali obuna bo'lmagansiz.\n\n" : "") + "Botdan foydalanish uchun kanalimizga obuna bo'ling, so'ng \"Tekshirish\" ni bosing.", [[{ text: "📢 Kanalga obuna bo'lish", url: "https://t.me/" + channel.replace(/^@/, "") }], [{ text: "✅ Tekshirish", callback_data: "check" }]]);
+  // Instagram va YouTube obunasini tekshirib bo'lmaydi, shuning uchun faqat tugma ko'rsatiladi.
+  const extra = channel ? (await all(env, "SELECT k,v FROM settings WHERE k IN ('instagram','youtube') AND v<>'' ORDER BY k")).map(s => [{ text: s.k === "instagram" ? "📸 Instagramga obuna bo'lish" : "▶️ YouTubega obuna bo'lish", url: s.v }]) : [];
+  if (channel) return say(env, chat, (kind === "check" ? "❌ Hali obuna bo'lmagansiz.\n\n" : "") + "Botdan foydalanish uchun kanalimizga obuna bo'ling, so'ng \"Tekshirish\" ni bosing.", [[{ text: "📢 Kanalga obuna bo'lish", url: "https://t.me/" + channel.replace(/^@/, "") }], ...extra, [{ text: "✅ Tekshirish", callback_data: "check" }]]);
   if (kind === "me" || (!cb && cmd === "/profil")) return profile(env, chat, from);
   if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat);
   if (kind === "c") return category(env, chat, a, Math.max(0, Number(b) || 0));
