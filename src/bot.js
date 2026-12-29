@@ -32,6 +32,29 @@ export const orderText = o => ["Buyurtma №" + o.id + " · " + STAT[o.status ||
   ...JSON.parse(o.items).map(i => i.name + " × " + i.k), "Jami: " + som(o.total)].join("\n");
 export const orderButtons = id => [[1, "🚚 Yuborildi"], [2, "✅ Yakunlandi"], [3, "❌ Bekor"]].map(([s, t]) => ({ text: t, callback_data: "s:" + id + ":" + s }));
 
+// Yangi reklama taklifi egasiga chek va "Tasdiqlash / Rad etish" tugmalari bilan boradi.
+export async function adOffer(env, p) {
+  const chat = env.TELEGRAM_CHAT_ID;
+  if (!chat) return;
+  const info = ["📢 Yangi reklama taklifi №" + p.id, "", "Mahsulot: " + p.name, "Narxi: " + som(p.price), "Turkum: " + p.cat, "Sotuvchi: " + p.seller,
+    p.fee ? "Reklama to'lovi: " + som(p.fee) : null, p.chek ? "\n⚠️ Tasdiqlashdan oldin kartangizga pul tushganini tekshiring." : null].filter(x => x !== null).join("\n");
+  const markup = { inline_keyboard: [[{ text: "✅ Tasdiqlash", callback_data: "ap:" + p.id }, { text: "❌ Rad etish", callback_data: "rj:" + p.id }]] };
+  if (p.img) await photo(env, chat, p.img, "Taklif №" + p.id + ": mahsulot rasmi");
+  if (p.chek) await photo(env, chat, p.chek, info, markup);
+  else await tg(env, "sendMessage", { chat_id: chat, text: info, reply_markup: markup });
+}
+// Faqat hali tasdiqlanmagan so'rovga ta'sir qiladi: eski tugma saytdagi mahsulotni o'chira olmaydi.
+async function decide(env, chat, id, ok) {
+  const p = (await all(env, "SELECT name,price,img FROM products WHERE id=? AND approved=0", id))[0];
+  if (!p) return say(env, chat, "Bu taklif allaqachon ko'rib chiqilgan.");
+  await run(env, ok ? "UPDATE products SET approved=1 WHERE id=? AND approved=0" : "DELETE FROM products WHERE id=? AND approved=0", id);
+  await say(env, chat, ok ? "✅ Tasdiqlandi. \"" + p.name + "\" saytga chiqdi." : "❌ Rad etildi: " + p.name + (p.price ? "\nPul olgan bo'lsangiz, sotuvchiga qaytarishni unutmang." : ""));
+  if (ok && env.TELEGRAM_CHANNEL) {
+    const text = p.name + "\n" + som(p.price);
+    await (p.img ? photo(env, env.TELEGRAM_CHANNEL, p.img, text) : tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHANNEL, text }));
+  }
+}
+
 // Do'kon oynasidan kelgan foydalanuvchini Telegram imzosi bo'yicha tekshiradi.
 export async function telegramUser(env, initData) {
   if (!env.TELEGRAM_BOT_TOKEN || typeof initData !== "string" || initData.length > 4000) return null;
@@ -150,10 +173,11 @@ export async function update(env, u, site) {
   if (kind === "x") return tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: "❌ Buyurtma bekor qilindi." });
   if (kind === "my" || (!cb && cmd === "/buyurtmalar")) return myOrders(env, chat);
   if (kind === "contact") return contact(env, chat);
-  if (kind === "admin" || kind === "new" || kind === "s" || kind === "users") {
+  if (kind === "admin" || kind === "new" || kind === "s" || kind === "users" || kind === "ap" || kind === "rj") {
     if (!isOwner(env, from.id)) return;
     if (kind === "admin") return admin(env, chat, site);
     if (kind === "users") return subscribers(env, chat);
+    if (kind === "ap" || kind === "rj") return decide(env, chat, Number(a) || 0, kind === "ap");
     if (kind === "new") {
       const list = await all(env, "SELECT * FROM orders WHERE status=0 ORDER BY id LIMIT 10");
       if (!list.length) return say(env, chat, "Yangi buyurtma yo'q.");

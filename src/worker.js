@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer } from "./bot.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
@@ -117,8 +117,8 @@ async function api(req, env, ctx, url, ip) {
     const chek = typeof b.chek === "string" ? b.chek : "";
     if (chek && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(chek)) throw new Bad("Chek rasmi juda katta yoki noto'g'ri.");
     if (ad && !chek) throw new Bad("To'lov chekining rasmini yuklang.");
-    await run(env, "INSERT INTO products(name,price,cat,seller,img,approved,chek) VALUES(?,?,?,?,?,0,?)", ...f, chek);
-    notify(env, ctx, "📢 Yangi reklama so'rovi: " + f[0] + " (" + f[3] + ")" + (chek ? "\nTo'lov chekini boshqaruv panelida tekshiring va kartangizga pul tushganini ko'ring." : ""));
+    const r = await run(env, "INSERT INTO products(name,price,cat,seller,img,approved,chek) VALUES(?,?,?,?,?,0,?)", ...f, chek);
+    ctx.waitUntil(adOffer(env, { id: r.meta.last_row_id, name: f[0], price: f[1], cat: f[2], seller: f[3], img: f[4], chek, fee: ad?.price }).catch(e => console.error(e)));
     return { ok: true };
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
