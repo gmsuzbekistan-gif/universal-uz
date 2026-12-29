@@ -22,13 +22,18 @@ function draw() {
     const card = el("article", "card");
     let pic;
     if (p.img) { pic = el("img"); pic.src = p.img; pic.alt = p.name; } else pic = el("div", "pic", p.name[0]);
-    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), ...(p.descr ? [el("div", "sm", p.descr)] : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
+    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
     return card;
   }));
   $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";
   drawCart();
 }
 function ask(p) { $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
+// Tavsif kartada 2 qator turadi, "Batafsil" bosilganda ochiladi.
+function more(text) {
+  const d = el("div", "sm desc", text), b = btn("Batafsil", () => { b.textContent = d.classList.toggle("open") ? "Yopish" : "Batafsil"; }, "more");
+  return [d, b];
+}
 function change(id, d) { cart[id] = Math.min(100, (cart[id] || 0) + d); if (cart[id] < 1) delete cart[id]; saveCart(); drawCart(); }
 function drawCart() {
   let total = 0, count = 0; const rows = [];
