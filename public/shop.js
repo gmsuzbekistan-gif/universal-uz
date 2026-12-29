@@ -76,6 +76,6 @@ send("/api/banner").then(d => {
 send("/api/products").then(d => { products = d.products; cats = d.cats;
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
-  if (d.social.phone) $("social").append(Object.assign(el("a", null, "☎️ " + d.social.phone), { href: "tel:" + d.social.phone.replace(/[^+\d]/g, "") }));
+  if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));
   $("cat").append(...cats.map(c => el("option", null, c))); draw(); })
   .catch(() => $("msg").textContent = "Yuklab bo'lmadi. Sahifani yangilang.");

@@ -132,7 +132,7 @@ async function api(req, env, ctx, url, ip) {
     } else await run(env, "UPDATE banner SET url=? WHERE id=1", to);
   } else if (route === "POST /api/admin/social") {
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
-    if (phone && !/^\+?[\d ()-]{7,25}$/.test(phone)) throw new Bad("Telefon raqamini tekshiring.");
+    if (phone && !/^\+?[\d ()-]{7,25}(, ?\+?[\d ()-]{7,25})?$/.test(phone)) throw new Bad("Telefon raqamini tekshiring.");
     const values = [...SOCIAL.map(k => [k, link(b[k])]), ["phone", phone]];
     for (const [k, v] of values) await run(env, "INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, v);
   } else if (route === "POST /api/admin/product") {
@@ -168,8 +168,11 @@ export default {
           env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES(?)").bind(k),
         ]);
         await env.DB.batch([
-          env.DB.prepare("INSERT OR IGNORE INTO banner(id,img,url) SELECT 1,?,'' WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='banner-1')").bind(BANNER),
-          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('banner-1')"),
+          env.DB.prepare("INSERT INTO banner(id,img,url) SELECT 1,?,'' WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='banner-2') ON CONFLICT(id) DO UPDATE SET img=excluded.img").bind(BANNER),
+          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('banner-2')"),
+          // Telefon raqamlari "Aloqa" bo'limiga ham qo'yiladi (kiritilmagan bo'lsa).
+          env.DB.prepare("INSERT INTO settings(k,v) SELECT 'phone',? WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='phone-1') ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE settings.v=''").bind("+998 33 570 06 96, +998 94 444 06 96"),
+          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('phone-1')"),
         ]);
         ready = true;
       }
