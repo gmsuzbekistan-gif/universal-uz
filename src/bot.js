@@ -101,7 +101,7 @@ async function admin(env, chat, site) {
   const o = (await all(env, "SELECT SUM(status=0) AS new, COUNT(*) AS n, SUM(CASE WHEN status=2 THEN total ELSE 0 END) AS sum FROM orders"))[0];
   const p = (await all(env, "SELECT SUM(approved=1) AS n, SUM(approved=0) AS wait FROM products"))[0];
   await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Bot foydalanuvchilari: " + s.users, "Saytga bugungi tashriflar: " + s.today, "7 kunlik tashriflar: " + s.week, "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
-    [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
+    [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "👥 Obunachilar", callback_data: "users" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
 }
 
 // Kun Toshkent vaqti (UTC+5) bo'yicha hisoblanadi.
@@ -126,6 +126,14 @@ async function profile(env, chat, from) {
 }
 const fullName = f => [f.first_name, f.last_name].filter(Boolean).join(" ").slice(0, 100);
 
+// Obunachilar ro'yxati faqat egasiga ko'rsatiladi.
+async function subscribers(env, chat) {
+  const n = (await all(env, "SELECT COUNT(*) AS n FROM users"))[0].n;
+  const list = await all(env, "SELECT id,name,username FROM users ORDER BY seen DESC LIMIT 30");
+  const rows = list.map((u, i) => (i + 1) + ". " + (u.name || "Ismsiz") + (u.username ? " @" + u.username : " (ID " + u.id + ")"));
+  await say(env, chat, ["👥 Bot obunachilari: " + n, ...rows, n > rows.length ? "… to'liq ro'yxat boshqaruv panelida" : null].filter(Boolean).join("\n"));
+}
+
 export async function update(env, u, site) {
   const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
   if (!msg || !from || msg.chat.type !== "private") return;
@@ -142,9 +150,10 @@ export async function update(env, u, site) {
   if (kind === "x") return tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: "❌ Buyurtma bekor qilindi." });
   if (kind === "my" || (!cb && cmd === "/buyurtmalar")) return myOrders(env, chat);
   if (kind === "contact") return contact(env, chat);
-  if (kind === "admin" || kind === "new" || kind === "s") {
+  if (kind === "admin" || kind === "new" || kind === "s" || kind === "users") {
     if (!isOwner(env, from.id)) return;
     if (kind === "admin") return admin(env, chat, site);
+    if (kind === "users") return subscribers(env, chat);
     if (kind === "new") {
       const list = await all(env, "SELECT * FROM orders WHERE status=0 ORDER BY id LIMIT 10");
       if (!list.length) return say(env, chat, "Yangi buyurtma yo'q.");
