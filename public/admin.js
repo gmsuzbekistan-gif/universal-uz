@@ -21,7 +21,7 @@ async function load() {
   $("bannerNow").hidden = !ban.img; $("bannerDel").hidden = !ban.img;
   if (ban.img) $("bannerNow").src = ban.img;
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
-  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.ad?.[i.name] || "";
+  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = i.name === "channel" ? d.channel : d.ad?.[i.name] || "";
   $("panel").hidden = false; $("login").hidden = true;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {
@@ -46,7 +46,7 @@ async function load() {
   $("products").replaceChildren(...d.products.map(p => {
     const c = el("div", "card");
     const del = btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }));
-    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved ? "Saytda" : "Tasdiq kutmoqda"), ...(p.chek ? [el("div", "sm", "To'lov cheki:"), Object.assign(el("img"), { src: p.chek, alt: "To'lov cheki", className: "preview" })] : []), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
+    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved === 2 ? "Kanalga chiqarilgan" : p.approved ? "Saytda" : "Tasdiq kutmoqda" + (p.place === "channel" ? " · kanalga" : p.place === "both" ? " · sayt va kanalga" : "")), ...(p.chek ? [el("div", "sm", "To'lov cheki:"), Object.assign(el("img"), { src: p.chek, alt: "To'lov cheki", className: "preview" })] : []), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
     return c;
   }));
   if (!d.products.length) $("products").append(el("p", "sm", "Hozircha mahsulot yo'q."));

@@ -54,7 +54,8 @@ const shrink = async file => {
 };
 function showPay(ad) {
   if (!ad) return;
-  $("payPrice").textContent = som(ad.price);
+  const fee = () => { const v = $("place").value, c = ad.cprice || ad.price; $("payPrice").textContent = som(v === "site" ? ad.price : v === "channel" ? c : ad.price + c); };
+  $("place").onchange = fee; $("sell").addEventListener("reset", () => setTimeout(fee)); fee();
   $("payCard").textContent = ad.card.replace(/(\d{4})(?=\d)/g, "$1 ");
   $("payHolder").textContent = ad.holder;
   $("payCopy").onclick = () => navigator.clipboard.writeText(ad.card).then(() => $("payCopy").textContent = "✅ Nusxalandi").catch(() => {});
@@ -91,7 +92,7 @@ send("/api/banner").then(d => {
   $("banner").hidden = false;
   document.querySelector(".hero").hidden = true; // banner bor bo'lsa, sarlavha takrorlanmaydi
 }).catch(() => {});
-send("/api/products").then(d => { products = d.products; cats = d.cats; showPay(d.ad);
+send("/api/products").then(d => { products = d.products; cats = d.cats; showPay(d.ad); $("place").hidden = !d.channel;
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));

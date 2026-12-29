@@ -36,23 +36,47 @@ export const orderButtons = id => [[1, "🚚 Yuborildi"], [2, "✅ Yakunlandi"],
 export async function adOffer(env, p) {
   const chat = env.TELEGRAM_CHAT_ID;
   if (!chat) return;
-  const info = ["📢 Yangi reklama taklifi №" + p.id, "", "Mahsulot: " + p.name, "Narxi: " + som(p.price), "Turkum: " + p.cat, "Sotuvchi: " + p.seller,
+  const info = ["📢 Yangi reklama taklifi №" + p.id, "", "Mahsulot: " + p.name, "Narxi: " + som(p.price), "Turkum: " + p.cat, "Sotuvchi: " + p.seller, "Qayerga: " + ({ channel: "Telegram kanal", both: "Sayt va kanal" }[p.place] || "Sayt"),
     p.fee ? "Reklama to'lovi: " + som(p.fee) : null, p.chek ? "\n⚠️ Tasdiqlashdan oldin kartangizga pul tushganini tekshiring." : null].filter(x => x !== null).join("\n");
   const markup = { inline_keyboard: [[{ text: "✅ Tasdiqlash", callback_data: "ap:" + p.id }, { text: "❌ Rad etish", callback_data: "rj:" + p.id }]] };
   if (p.img) await photo(env, chat, p.img, "Taklif №" + p.id + ": mahsulot rasmi");
   if (p.chek) await photo(env, chat, p.chek, info, markup);
   else await tg(env, "sendMessage", { chat_id: chat, text: info, reply_markup: markup });
 }
-// Faqat hali tasdiqlanmagan so'rovga ta'sir qiladi: eski tugma saytdagi mahsulotni o'chira olmaydi.
-async function decide(env, chat, id, ok) {
-  const p = (await all(env, "SELECT name,price,img FROM products WHERE id=? AND approved=0", id))[0];
-  if (!p) return say(env, chat, "Bu taklif allaqachon ko'rib chiqilgan.");
-  await run(env, ok ? "UPDATE products SET approved=1 WHERE id=? AND approved=0" : "DELETE FROM products WHERE id=? AND approved=0", id);
-  await say(env, chat, ok ? "✅ Tasdiqlandi. \"" + p.name + "\" saytga chiqdi." : "❌ Rad etildi: " + p.name + (p.price ? "\nPul olgan bo'lsangiz, sotuvchiga qaytarishni unutmang." : ""));
-  if (ok && env.TELEGRAM_CHANNEL) {
-    const text = p.name + "\n" + som(p.price);
-    await (p.img ? photo(env, env.TELEGRAM_CHANNEL, p.img, text) : tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHANNEL, text }));
+// Kanal manzili: Cloudflare sozlamasi yoki boshqaruv panelidan.
+export async function channelName(env) {
+  return env.TELEGRAM_CHANNEL || (await all(env, "SELECT name FROM chan WHERE id=1"))[0]?.name || "";
+}
+export async function postChannel(env, p, link) {
+  const chat = await channelName(env);
+  if (!chat) return false;
+  const text = [p.name, som(p.price), p.descr || null, p.seller ? "👤 " + p.seller : null, "🛒 " + link].filter(Boolean).join("\n");
+  return p.img ? photo(env, chat, p.img, text) : tg(env, "sendMessage", { chat_id: chat, text });
+}
+// Reklama so'rovini tasdiqlaydi: saytga (approved=1), kanalga yoki ikkalasiga chiqaradi.
+// approved=2: faqat kanalda chiqqan, saytda ko'rinmaydi.
+export async function publishAd(env, id, site) {
+  const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=0", id))[0];
+  if (!p) return null;
+  const place = p.place || "site";
+  const sent = place !== "site" && await postChannel(env, p, p.url || site);
+  if (place === "channel" && !sent) return { p, place, sent, failed: true };
+  await run(env, "UPDATE products SET approved=? WHERE id=? AND approved=0", place === "channel" ? 2 : 1, id);
+  return { p, place, sent };
+}
+async function decide(env, chat, id, ok, site) {
+  const done = "Bu taklif allaqachon ko'rib chiqilgan.";
+  if (!ok) {
+    const p = (await all(env, "SELECT name FROM products WHERE id=? AND approved=0", id))[0];
+    if (!p) return say(env, chat, done);
+    await run(env, "DELETE FROM products WHERE id=? AND approved=0", id);
+    return say(env, chat, "❌ Rad etildi: " + p.name + "\nPul olgan bo'lsangiz, sotuvchiga qaytarishni unutmang.");
   }
+  const r = await publishAd(env, id, site);
+  if (!r) return say(env, chat, done);
+  if (r.failed) return say(env, chat, "Kanalga chiqmadi. Bot kanalda admin ekanini tekshirib, qayta bosing.");
+  const where = r.place === "site" ? "saytga" : r.place === "channel" ? "kanalga" : r.sent ? "saytga va kanalga" : "saytga (kanalga chiqmadi)";
+  await say(env, chat, "✅ Tasdiqlandi. \"" + r.p.name + "\" " + where + " chiqdi.");
 }
 
 // Do'kon oynasidan kelgan foydalanuvchini Telegram imzosi bo'yicha tekshiradi.
@@ -177,7 +201,7 @@ export async function update(env, u, site) {
     if (!isOwner(env, from.id)) return;
     if (kind === "admin") return admin(env, chat, site);
     if (kind === "users") return subscribers(env, chat);
-    if (kind === "ap" || kind === "rj") return decide(env, chat, Number(a) || 0, kind === "ap");
+    if (kind === "ap" || kind === "rj") return decide(env, chat, Number(a) || 0, kind === "ap", site);
     if (kind === "new") {
       const list = await all(env, "SELECT * FROM orders WHERE status=0 ORDER BY id LIMIT 10");
       if (!list.length) return say(env, chat, "Yangi buyurtma yo'q.");
