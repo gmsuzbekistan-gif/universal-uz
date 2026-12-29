@@ -37,3 +37,4 @@ footer{border-top:1px solid var(--line);padding-block:18px;color:var(--muted);fo
 .card button.more{margin:0;align-self:flex-start;border:0;background:none;padding:2px 0;color:var(--accent);font-size:13px;font-weight:600}
 #banner{display:block;margin-top:14px}#banner img{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:20px}
 .preview{max-width:100%;max-height:200px;object-fit:contain;border-radius:12px;align-self:flex-start}
+.pay{border:2px dashed var(--accent);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px}.pay[hidden]{display:none}.card .preview{aspect-ratio:auto;width:auto}

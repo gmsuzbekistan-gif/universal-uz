@@ -21,6 +21,7 @@ async function load() {
   $("bannerNow").hidden = !ban.img; $("bannerDel").hidden = !ban.img;
   if (ban.img) $("bannerNow").src = ban.img;
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
+  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.ad?.[i.name] || "";
   $("panel").hidden = false; $("login").hidden = true;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {
@@ -45,7 +46,7 @@ async function load() {
   $("products").replaceChildren(...d.products.map(p => {
     const c = el("div", "card");
     const del = btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }));
-    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved ? "Saytda" : "Tasdiq kutmoqda"), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
+    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved ? "Saytda" : "Tasdiq kutmoqda"), ...(p.chek ? [el("div", "sm", "To'lov cheki:"), Object.assign(el("img"), { src: p.chek, alt: "To'lov cheki", className: "preview" })] : []), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
     return c;
   }));
   if (!d.products.length) $("products").append(el("p", "sm", "Hozircha mahsulot yo'q."));
@@ -74,6 +75,7 @@ $("bannerForm").onsubmit = e => { e.preventDefault(); saveBanner(async () => { c
 $("bannerDel").onclick = () => confirm("Banner o'chirilsinmi?") && saveBanner(async () => ({ remove: true }));
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
 $("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
+$("adpay").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/adpay", Object.fromEntries(new FormData($("adpay")))), "admsg")) $("admsg").textContent = "Saqlandi."; };
 $("bot").onclick = async () => { if (await act(() => send("/api/admin/bot", {}), "botmsg")) $("botmsg").textContent = "Bot ulandi. Telegram'da botingizga /start yozing."; };
 $("refresh").onclick = () => act(load);
 $("add").onclick = () => open(null);

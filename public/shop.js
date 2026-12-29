@@ -45,6 +45,21 @@ function drawCart() {
   rows.push(el("div", "price", count ? "Jami: " + som(total) : "Savat bo'sh"));
   $("items").replaceChildren(...rows); $("order").hidden = !count; $("cartBtn").textContent = "Savat (" + count + ")";
 }
+const shrink = async file => {
+  if (!file) return "";
+  const img = await createImageBitmap(file), s = Math.min(1, 600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = img.width * s; c.height = img.height * s;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.8);
+};
+function showPay(ad) {
+  if (!ad) return;
+  $("payPrice").textContent = som(ad.price);
+  $("payCard").textContent = ad.card.replace(/(\d{4})(?=\d)/g, "$1 ");
+  $("payHolder").textContent = ad.holder;
+  $("payCopy").onclick = () => navigator.clipboard.writeText(ad.card).then(() => $("payCopy").textContent = "✅ Nusxalandi").catch(() => {});
+  $("pay").hidden = false; $("chekBox").hidden = false; $("chek").required = true;
+}
 function submit(form, out, fn) {
   form.onsubmit = async e => {
     e.preventDefault();
@@ -60,7 +75,10 @@ submit($("order"), "omsg", async d => {
   cart = {}; saveCart(); drawCart();
   return "Buyurtma №" + r.id + " qabul qilindi. Jami: " + som(r.total);
 });
-submit($("sell"), "smsg", async d => { await send("/api/requests", d); return "So'rov yuborildi. Tasdiqlangach saytda chiqadi."; });
+submit($("sell"), "smsg", async d => {
+  d.img = await shrink($("sellImg").files[0]); d.chek = await shrink($("chek").files[0]);
+  await send("/api/requests", d); return "So'rov yuborildi. To'lov tekshirilgach saytda chiqadi.";
+});
 $("q").oninput = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
@@ -73,7 +91,7 @@ send("/api/banner").then(d => {
   $("banner").hidden = false;
   document.querySelector(".hero").hidden = true; // banner bor bo'lsa, sarlavha takrorlanmaydi
 }).catch(() => {});
-send("/api/products").then(d => { products = d.products; cats = d.cats;
+send("/api/products").then(d => { products = d.products; cats = d.cats; showPay(d.ad);
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));

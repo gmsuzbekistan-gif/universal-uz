@@ -26,6 +26,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, username TEXT, first INTEGER, seen INTEGER)",
   "CREATE TABLE IF NOT EXISTS stats(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day,k))",
   "CREATE TABLE IF NOT EXISTS banner(id INTEGER PRIMARY KEY, img TEXT, url TEXT)",
+  "CREATE TABLE IF NOT EXISTS adpay(id INTEGER PRIMARY KEY, card TEXT, holder TEXT, price INTEGER)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
 ];
@@ -60,6 +61,7 @@ async function body(req, max = 500e3) {
   try { const v = JSON.parse(raw); if (v && typeof v === "object") return v; } catch {}
   throw new Bad("So'rov noto'g'ri.");
 }
+const adpay = async env => (await all(env, "SELECT card,holder,price FROM adpay WHERE id=1"))[0] || null;
 const SOCIAL = ["instagram", "telegram", "youtube"];
 const social = async env => Object.fromEntries((await all(env, "SELECT k,v FROM settings")).map(r => [r.k, r.v]));
 // Yangi mahsulot Telegram kanaliga yuboriladi (TELEGRAM_CHANNEL sozlangan bo'lsa).
@@ -87,7 +89,7 @@ async function api(req, env, ctx, url, ip) {
     return { ok: true };
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC") };
+  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -110,14 +112,18 @@ async function api(req, env, ctx, url, ip) {
   }
   if (route === "POST /api/requests") {
     await limit(env, "r" + ip, 5, 3600e3);
-    const f = product(await body(req), false);
-    await run(env, "INSERT INTO products(name,price,cat,seller,img,approved) VALUES(?,?,?,?,?,0)", ...f);
-    notify(env, ctx, "Yangi sotuv so'rovi: " + f[0] + " (" + f[3] + ")");
+    const b = await body(req, 1e6);
+    const f = product(b, true), ad = await adpay(env);
+    const chek = typeof b.chek === "string" ? b.chek : "";
+    if (chek && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(chek)) throw new Bad("Chek rasmi juda katta yoki noto'g'ri.");
+    if (ad && !chek) throw new Bad("To'lov chekining rasmini yuklang.");
+    await run(env, "INSERT INTO products(name,price,cat,seller,img,approved,chek) VALUES(?,?,?,?,?,0,?)", ...f, chek);
+    notify(env, ctx, "📢 Yangi reklama so'rovi: " + f[0] + " (" + f[3] + ")" + (chek ? "\nTo'lov chekini boshqaruv panelida tekshiring va kartangizga pul tushganini ko'ring." : ""));
     return { ok: true };
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, ad: await adpay(env), social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : undefined) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
@@ -130,6 +136,15 @@ async function api(req, env, ctx, url, ip) {
       if (img.length > 1.45e6 || !/^data:image\/(jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(img)) throw new Bad("Banner juda katta yoki noto'g'ri. GIF 1 MB dan oshmasin.");
       await run(env, "INSERT INTO banner(id,img,url) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET img=excluded.img, url=excluded.url", img, to);
     } else await run(env, "UPDATE banner SET url=? WHERE id=1", to);
+  } else if (route === "POST /api/admin/adpay") {
+    const card = String(b.card || "").replace(/\s/g, ""), holder = String(b.holder || "").trim(), price = Number(b.price);
+    if (!card) await run(env, "DELETE FROM adpay");
+    else {
+      if (!/^\d{16}$/.test(card)) throw new Bad("Karta raqami 16 ta raqam bo'lishi kerak.");
+      if (!holder || holder.length > 60) throw new Bad("Karta egasining ismini yozing.");
+      if (!Number.isSafeInteger(price) || price < 1 || price > 1e9) throw new Bad("Reklama narxini yozing.");
+      await run(env, "INSERT INTO adpay(id,card,holder,price) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET card=excluded.card, holder=excluded.holder, price=excluded.price", card, holder, price);
+    }
   } else if (route === "POST /api/admin/social") {
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
     if (phone && !/^\+?[\d ()-]{7,25}(, ?\+?[\d ()-]{7,25})?$/.test(phone)) throw new Bad("Telefon raqamini tekshiring.");
@@ -162,6 +177,7 @@ export default {
         // Eski bazaga yangi ustun qo'shiladi; bor bo'lsa xato e'tiborsiz qoldiriladi.
         await env.DB.prepare("ALTER TABLE orders ADD COLUMN tg INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN descr TEXT DEFAULT ''").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN chek TEXT DEFAULT ''").run().catch(() => {});
         // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),
