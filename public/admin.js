@@ -21,7 +21,7 @@ async function load() {
   $("bannerNow").hidden = !ban.img; $("bannerDel").hidden = !ban.img;
   if (ban.img) $("bannerNow").src = ban.img;
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
-  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = i.name === "channel" ? d.channel : d.ad?.[i.name] || "";
+  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) if (i.type === "checkbox") i.checked = d.must; else i.value = i.name === "channel" ? d.channel : d.ad?.[i.name] || "";
   $("panel").hidden = false; $("login").hidden = true;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {

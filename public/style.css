@@ -39,3 +39,4 @@ footer{border-top:1px solid var(--line);padding-block:18px;color:var(--muted);fo
 .preview{max-width:100%;max-height:200px;object-fit:contain;border-radius:12px;align-self:flex-start}
 .pay{border:2px dashed var(--accent);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px}.pay[hidden]{display:none}.card .preview{aspect-ratio:auto;width:auto}
 fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px}fieldset[hidden],fieldset label[hidden]{display:none}fieldset input{width:auto;margin-right:8px}fieldset label{display:block}
+input.check{width:auto;margin-right:8px}

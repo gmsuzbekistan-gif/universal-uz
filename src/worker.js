@@ -124,7 +124,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, ad: await adpay(env), channel: await channelName(env), social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : undefined) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
@@ -141,11 +141,13 @@ async function api(req, env, ctx, url, ip) {
     const chan = String(b.channel || "").trim().replace(/^(https?:\/\/)?t\.me\//, "@");
     const extra = ["cprice", "iprice", "yprice"].map(k => b[k] ? Number(b[k]) : null);
     if (extra.some(v => v !== null && (!Number.isSafeInteger(v) || v < 1 || v > 1e9))) throw new Bad("Reklama narxini tekshiring.");
+    const must = b.must ? 1 : 0;
+    if (must && !chan && !env.TELEGRAM_CHANNEL) throw new Bad("Majburiy obuna uchun kanal manzilini yozing.");
     if (chan) {
       if (!/^@[A-Za-z0-9_]{5,32}$/.test(chan)) throw new Bad("Kanal manzilini @kanal_nomi ko'rinishida yozing.");
       if (env.TELEGRAM_BOT_TOKEN && !await tg(env, "getChatAdministrators", { chat_id: chan })) throw new Bad("Avval botni shu kanalga administrator qilib qo'shing.");
-      await run(env, "INSERT INTO chan(id,name) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name", chan);
-    } else await run(env, "DELETE FROM chan");
+    }
+    await run(env, "INSERT INTO chan(id,name,must) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, must=excluded.must", chan, must);
     const card = String(b.card || "").replace(/\s/g, ""), holder = String(b.holder || "").trim(), price = Number(b.price);
     if (!card) await run(env, "DELETE FROM adpay");
     else {
@@ -195,6 +197,7 @@ export default {
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN cprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN iprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN yprice INTEGER").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE chan ADD COLUMN must INTEGER DEFAULT 0").run().catch(() => {});
         // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),

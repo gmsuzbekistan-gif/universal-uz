@@ -188,6 +188,18 @@ async function subscribers(env, chat) {
   await say(env, chat, ["👥 Bot obunachilari: " + n, ...rows, n > rows.length ? "… to'liq ro'yxat boshqaruv panelida" : null].filter(Boolean).join("\n"));
 }
 
+// Majburiy obuna. Telegram javob bermasa yoki bot kanalda admin bo'lmasa, foydalanuvchi to'silmaydi.
+async function needsSub(env, user) {
+  if (!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must) return "";
+  const chat = await channelName(env);
+  if (!chat) return "";
+  try {
+    const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getChatMember", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: chat, user_id: user }) });
+    const m = (await r.json()).result;
+    return m && (m.status === "left" || m.status === "kicked" || (m.status === "restricted" && !m.is_member)) ? chat : "";
+  } catch { return ""; }
+}
+
 export async function update(env, u, site) {
   const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
   if (!msg || !from || msg.chat.type !== "private") return;
@@ -196,6 +208,8 @@ export async function update(env, u, site) {
   const [kind, a, b] = data.split(":");
   const now = Date.now();
   await run(env, "INSERT INTO users(id,name,username,first,seen) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=excluded.username, seen=excluded.seen", from.id, fullName(from), from.username || "", now, now);
+  const channel = isOwner(env, chat) ? "" : await needsSub(env, from.id);
+  if (channel) return say(env, chat, (kind === "check" ? "❌ Hali obuna bo'lmagansiz.\n\n" : "") + "Botdan foydalanish uchun kanalimizga obuna bo'ling, so'ng \"Tekshirish\" ni bosing.", [[{ text: "📢 Kanalga obuna bo'lish", url: "https://t.me/" + channel.replace(/^@/, "") }], [{ text: "✅ Tekshirish", callback_data: "check" }]]);
   if (kind === "me" || (!cb && cmd === "/profil")) return profile(env, chat, from);
   if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat);
   if (kind === "c") return category(env, chat, a, Math.max(0, Number(b) || 0));
