@@ -71,6 +71,7 @@ send("/api/banner").then(d => {
   $("banner").querySelector("img").src = d.img;
   if (d.url) $("banner").href = d.url;
   $("banner").hidden = false;
+  document.querySelector(".hero").hidden = true; // banner bor bo'lsa, sarlavha takrorlanmaydi
 }).catch(() => {});
 send("/api/products").then(d => { products = d.products; cats = d.cats;
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])

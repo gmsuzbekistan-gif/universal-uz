@@ -1,6 +1,6 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
 import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats } from "./bot.js";
-import SEED from "./seed.js";
+import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 const text = (v, max) => { v = typeof v === "string" ? v.trim() : ""; if (!v || v.length > max) throw new Bad("Maydonlarni tekshiring."); return v; };
@@ -166,6 +166,10 @@ export default {
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),
           env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES(?)").bind(k),
+        ]);
+        await env.DB.batch([
+          env.DB.prepare("INSERT OR IGNORE INTO banner(id,img,url) SELECT 1,?,'' WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='banner-1')").bind(BANNER),
+          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('banner-1')"),
         ]);
         ready = true;
       }
