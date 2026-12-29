@@ -18,6 +18,16 @@ async function load() {
   if (!$("cat").options.length) $("cat").append(...d.cats.map(c => el("option", null, c)));
   for (const i of $("social").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.social[i.name] || "";
   $("panel").hidden = false; $("login").hidden = true;
+  const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
+  $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {
+    const c = el("div", "card"); c.append(el("div", "sm", name), el("div", "price", String(v))); return c;
+  }));
+  $("users").replaceChildren(...d.users.map(u => {
+    const c = el("div", "card");
+    c.append(el("b", null, u.name || "Ismsiz"), u.username ? Object.assign(el("a", null, "@" + u.username), { href: "https://t.me/" + encodeURIComponent(u.username), target: "_blank", rel: "noopener" }) : el("div", "sm", "ID: " + u.id), el("div", "sm", "Buyurtmalar: " + u.orders), el("div", "sm", "Qo'shilgan: " + when(u.first)), el("div", "sm", "Oxirgi faollik: " + when(u.seen)));
+    return c;
+  }));
+  if (!d.users.length) $("users").append(el("p", "sm", "Hozircha foydalanuvchi yo'q. Botga /start yozilganda shu yerda ko'rinadi."));
   $("orders").replaceChildren(...d.orders.map(o => {
     const c = el("div", "card"), sel = el("select");
     sel.setAttribute("aria-label", "Holati");

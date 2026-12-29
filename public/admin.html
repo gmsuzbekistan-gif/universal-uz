@@ -7,10 +7,12 @@
 <p id="msg" role="status"></p>
 <div id="panel" class="col" hidden>
 <div class="chips"><button id="refresh">Yangilash</button><button class="main" id="add">+ Mahsulot qo'shish</button></div>
+<h2>Statistika</h2><div id="stats" class="grid"></div>
 <h2>Telegram bot</h2><button id="bot" class="main">Botni ulash</button><p id="botmsg" role="status"></p>
 <h2>Aloqa va ijtimoiy tarmoqlar</h2><form id="social" class="col"><input name="phone" type="tel" maxlength="25" placeholder="Telefon: +998 90 123 45 67" aria-label="Telefon"><input name="telegram" type="url" placeholder="Telegram: https://t.me/..." aria-label="Telegram"><input name="instagram" type="url" placeholder="Instagram: https://instagram.com/..." aria-label="Instagram"><input name="youtube" type="url" placeholder="YouTube: https://youtube.com/..." aria-label="YouTube"><button class="main">Aloqani saqlash</button><p id="socmsg" role="status"></p></form>
 <h2>Buyurtmalar</h2><div id="orders" class="grid"></div>
 <h2>Mahsulotlar va so'rovlar</h2><div id="products" class="grid"></div>
+<h2>Bot foydalanuvchilari</h2><div id="users" class="grid"></div>
 </div></main>
 <dialog id="formD"><form id="form" class="col"><div class="row"><h2>Mahsulot</h2><button type="button" id="close">Yopish</button></div><input name="name" required maxlength="80" placeholder="Nomi"><input name="price" required type="number" min="1" placeholder="Narxi (so'm)"><select name="cat" id="cat" aria-label="Turkum"></select><textarea name="descr" maxlength="500" rows="3" placeholder="Tavsif (ixtiyoriy)"></textarea><input name="seller" maxlength="80" placeholder="Sotuvchi nomi (ixtiyoriy)"><input name="url" type="url" maxlength="300" placeholder="Buyurtma havolasi (ixtiyoriy)"><label class="sm">Rasm (ixtiyoriy)<br><input type="file" id="file" accept="image/*"></label><button class="main">Saqlash</button><p id="fmsg" role="status"></p></form></dialog>
 <script src="/admin.js"></script>

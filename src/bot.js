@@ -47,14 +47,14 @@ export async function telegramUser(env, initData) {
 export async function setup(env, site) {
   const ok = await tg(env, "setWebhook", { url: site + "/api/telegram", secret_token: await webhookSecret(env), allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
   if (!ok) return false;
-  await tg(env, "setMyCommands", { commands: [{ command: "start", description: "Bosh menyu" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }] });
+  await tg(env, "setMyCommands", { commands: [{ command: "start", description: "Bosh menyu" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }, { command: "profil", description: "Profilim" }] });
   await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Do'kon", web_app: { url: site + "/" } } });
   return true;
 }
 
 const shopButton = site => ({ text: "🛍 Do'konni ochish", web_app: { url: site + "/" } });
 async function menu(env, chat, site) {
-  const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "☎️ Aloqa", callback_data: "contact" }]];
+  const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "👤 Profil", callback_data: "me" }, { text: "☎️ Aloqa", callback_data: "contact" }]];
   if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", rows);
 }
@@ -97,11 +97,34 @@ async function contact(env, chat) {
   await say(env, chat, s.length ? (phone ? "☎️ Telefon: " + phone + "\n\n" : "") + "Biz bilan aloqa:" : "Aloqa ma'lumotlari hali kiritilmagan.", s.filter(x => x.k !== "phone").map(x => [{ text: x.k[0].toUpperCase() + x.k.slice(1), url: x.v }]));
 }
 async function admin(env, chat, site) {
+  const { stats: s } = await stats(env);
   const o = (await all(env, "SELECT SUM(status=0) AS new, COUNT(*) AS n, SUM(CASE WHEN status=2 THEN total ELSE 0 END) AS sum FROM orders"))[0];
   const p = (await all(env, "SELECT SUM(approved=1) AS n, SUM(approved=0) AS wait FROM products"))[0];
-  await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
+  await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Bot foydalanuvchilari: " + s.users, "Saytga bugungi tashriflar: " + s.today, "7 kunlik tashriflar: " + s.week, "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
     [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
 }
+
+// Kun Toshkent vaqti (UTC+5) bo'yicha hisoblanadi.
+const day = (ago = 0) => new Date(Date.now() + 5 * 3600e3 - ago * 86400e3).toISOString().slice(0, 10);
+export async function bump(env, k) {
+  await run(env, "INSERT INTO stats(day,k,n) VALUES(?,?,1) ON CONFLICT(day,k) DO UPDATE SET n=n+1", day(), k);
+}
+export async function stats(env) {
+  const sum = async (k, from) => (await all(env, "SELECT COALESCE(SUM(n),0) AS n FROM stats WHERE k=? AND day>=?", k, from))[0].n;
+  const o = (await all(env, "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status=2 THEN total ELSE 0 END),0) AS sum FROM orders"))[0];
+  return {
+    stats: {
+      today: await sum("visit", day()), week: await sum("visit", day(6)), confirmToday: await sum("confirm", day()), confirmAll: await sum("confirm", ""),
+      users: (await all(env, "SELECT COUNT(*) AS n FROM users"))[0].n, orders: o.n, sales: o.sum,
+    },
+    users: await all(env, "SELECT u.id,u.name,u.username,u.first,u.seen,(SELECT COUNT(*) FROM orders o WHERE o.tg=u.id) AS orders FROM users u ORDER BY u.seen DESC LIMIT 200"),
+  };
+}
+async function profile(env, chat, from) {
+  const o = (await all(env, "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status=2 THEN total ELSE 0 END),0) AS sum FROM orders WHERE tg=?", chat))[0];
+  await say(env, chat, ["👤 Profilingiz", "Ism: " + fullName(from), from.username ? "Username: @" + from.username : null, "ID: " + from.id, "Buyurtmalar: " + o.n, "Yakunlangan xaridlar: " + som(o.sum)].filter(Boolean).join("\n"), [[{ text: "📦 Buyurtmalarim", callback_data: "my" }]]);
+}
+const fullName = f => [f.first_name, f.last_name].filter(Boolean).join(" ").slice(0, 100);
 
 export async function update(env, u, site) {
   const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
@@ -109,6 +132,9 @@ export async function update(env, u, site) {
   const chat = msg.chat.id, data = cb?.data || "", cmd = (msg.text || "").split(/[ @]/)[0];
   if (cb) await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
   const [kind, a, b] = data.split(":");
+  const now = Date.now();
+  await run(env, "INSERT INTO users(id,name,username,first,seen) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=excluded.username, seen=excluded.seen", from.id, fullName(from), from.username || "", now, now);
+  if (kind === "me" || (!cb && cmd === "/profil")) return profile(env, chat, from);
   if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat);
   if (kind === "c") return category(env, chat, a, Math.max(0, Number(b) || 0));
   if (kind === "p") return product(env, chat, Number(a) || 0, site);

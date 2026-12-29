@@ -64,7 +64,7 @@ submit($("sell"), "smsg", async d => { await send("/api/requests", d); return "S
 $("q").oninput = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
-$("okLink").onclick = () => setTimeout(() => $("okD").close(), 0);
+$("okLink").onclick = () => fetch("/api/click", { method: "POST", keepalive: true }).catch(() => {}) && setTimeout(() => $("okD").close(), 0);
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
 send("/api/products").then(d => { products = d.products; cats = d.cats;
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])

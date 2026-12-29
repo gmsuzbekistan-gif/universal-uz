@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats } from "./bot.js";
 import SEED from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
@@ -23,6 +23,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '', descr TEXT DEFAULT '')",
   "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, created INTEGER, name TEXT, phone TEXT, addr TEXT, items TEXT, total INTEGER, status INTEGER DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS seeds(k TEXT PRIMARY KEY)",
+  "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, username TEXT, first INTEGER, seen INTEGER)",
+  "CREATE TABLE IF NOT EXISTS stats(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day,k))",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
 ];
@@ -77,6 +79,12 @@ async function api(req, env, ctx, url, ip) {
     ctx.waitUntil(update(env, u, url.origin).catch(e => console.error(e)));
     return { ok: true };
   }
+  if (route === "POST /api/click") {
+    await limit(env, "c" + ip, 30, 3600e3);
+    await bump(env, "confirm");
+    return { ok: true };
+  }
+  if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
   if (route === "GET /api/products") return { cats: CATS, social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
@@ -107,7 +115,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { cats: CATS, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
