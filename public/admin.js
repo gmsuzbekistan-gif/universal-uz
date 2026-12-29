@@ -38,7 +38,7 @@ async function load() {
 }
 function open(p) {
   editing = p; $("form").reset(); $("fmsg").textContent = "";
-  if (p) for (const k of ["name", "price", "cat", "seller", "url"]) $("form").elements[k].value = p[k] || "";
+  if (p) for (const k of ["name", "price", "cat", "seller", "url", "descr"]) $("form").elements[k].value = p[k] || "";
   $("formD").showModal();
 }
 const shrink = async file => {

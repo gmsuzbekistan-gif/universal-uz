@@ -76,7 +76,7 @@ async function category(env, chat, cat, page) {
 async function product(env, chat, id, site) {
   const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0];
   if (!p) return say(env, chat, "Bu mahsulot endi mavjud emas.");
-  const text = p.name + "\n" + som(p.price) + "\n" + p.seller;
+  const text = p.name + "\n" + som(p.price) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
   const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", url: p.url } : shopButton(site)]] };
   if (p.img) return photo(env, chat, p.img, text, markup);
   await say(env, chat, text, markup.inline_keyboard);

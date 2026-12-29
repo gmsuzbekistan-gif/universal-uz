@@ -7,7 +7,7 @@ header{position:sticky;top:0;background:#4a1fc9;color:#fff;padding-block:12px;z-
 .top,.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 h1{font-size:21px;font-weight:900;letter-spacing:-.02em;margin:0 auto 0 0}h1 b{color:var(--sun)}
 h2{margin:0;font-size:19px}a{color:var(--accent)}header a{color:#fff}
-button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 14px;max-width:100%}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 14px;max-width:100%}
 button{cursor:pointer;font-weight:600}
 button.main,a.buy{background:var(--accent);color:var(--on);border-color:var(--accent)}
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}

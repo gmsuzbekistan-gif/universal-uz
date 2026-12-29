@@ -19,7 +19,7 @@ function link(v) {
 }
 
 const SCHEMA = [
-  "CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '')",
+  "CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '', descr TEXT DEFAULT '')",
   "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, created INTEGER, name TEXT, phone TEXT, addr TEXT, items TEXT, total INTEGER, status INTEGER DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
@@ -58,9 +58,9 @@ async function body(req) {
 const SOCIAL = ["instagram", "telegram", "youtube"];
 const social = async env => Object.fromEntries((await all(env, "SELECT k,v FROM settings")).map(r => [r.k, r.v]));
 // Yangi mahsulot Telegram kanaliga yuboriladi (TELEGRAM_CHANNEL sozlangan bo'lsa).
-function post(env, ctx, [name, price, , , img, url], site) {
+function post(env, ctx, [name, price, , , img, url, descr], site) {
   if (!env.TELEGRAM_CHANNEL) return;
-  const caption = name + "\n" + price + " so'm\nBuyurtma: " + (url || site);
+  const caption = name + "\n" + price + " so'm" + (descr ? "\n\n" + descr + "\n" : "") + "\nBuyurtma: " + (url || site);
   ctx.waitUntil(img ? photo(env, env.TELEGRAM_CHANNEL, img, caption) : tg(env, "sendMessage", { chat_id: env.TELEGRAM_CHANNEL, text: caption }));
 }
 // Egasiga shaxsiy xabar.
@@ -75,7 +75,7 @@ async function api(req, env, ctx, url, ip) {
     ctx.waitUntil(update(env, u, url.origin).catch(e => console.error(e)));
     return { ok: true };
   }
-  if (route === "GET /api/products") return { cats: CATS, social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url FROM products WHERE approved=1 ORDER BY id DESC") };
+  if (route === "GET /api/products") return { cats: CATS, social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -114,10 +114,12 @@ async function api(req, env, ctx, url, ip) {
     const values = SOCIAL.map(k => [k, link(b[k])]);
     for (const [k, v] of values) await run(env, "INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, v);
   } else if (route === "POST /api/admin/product") {
-    const f = [...product(b, true), link(b.url)];
+    const descr = typeof b.descr === "string" ? b.descr.trim() : "";
+    if (descr.length > 500) throw new Bad("Tavsif 500 belgidan oshmasin.");
+    const f = [...product(b, true), link(b.url), descr];
     const isNew = !b.id || (await all(env, "SELECT approved FROM products WHERE id=?", Number(b.id)))[0]?.approved === 0;
-    if (b.id) await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,approved=1 WHERE id=?", ...f, Number(b.id));
-    else await run(env, "INSERT INTO products(name,price,cat,seller,img,url,approved) VALUES(?,?,?,?,?,?,1)", ...f);
+    if (b.id) await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,descr=?,approved=1 WHERE id=?", ...f, Number(b.id));
+    else await run(env, "INSERT INTO products(name,price,cat,seller,img,url,descr,approved) VALUES(?,?,?,?,?,?,?,1)", ...f);
     if (isNew) post(env, ctx, f, url.origin);
   } else if (route === "POST /api/admin/delete") await run(env, "DELETE FROM products WHERE id=?", Number(b.id) || 0);
   else if (route === "POST /api/admin/status") {
@@ -137,6 +139,7 @@ export default {
         await env.DB.batch(SCHEMA.map(sql => env.DB.prepare(sql)));
         // Eski bazaga yangi ustun qo'shiladi; bor bo'lsa xato e'tiborsiz qoldiriladi.
         await env.DB.prepare("ALTER TABLE orders ADD COLUMN tg INTEGER").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN descr TEXT DEFAULT ''").run().catch(() => {});
         ready = true;
       }
       return reply(200, await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local"));
