@@ -66,6 +66,12 @@ $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
 $("okLink").onclick = () => fetch("/api/click", { method: "POST", keepalive: true }).catch(() => {}) && setTimeout(() => $("okD").close(), 0);
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
+send("/api/banner").then(d => {
+  if (!d.img) return;
+  $("banner").querySelector("img").src = d.img;
+  if (d.url) $("banner").href = d.url;
+  $("banner").hidden = false;
+}).catch(() => {});
 send("/api/products").then(d => { products = d.products; cats = d.cats;
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));

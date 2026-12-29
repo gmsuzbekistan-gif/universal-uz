@@ -25,6 +25,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS seeds(k TEXT PRIMARY KEY)",
   "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, username TEXT, first INTEGER, seen INTEGER)",
   "CREATE TABLE IF NOT EXISTS stats(day TEXT, k TEXT, n INTEGER, PRIMARY KEY(day,k))",
+  "CREATE TABLE IF NOT EXISTS banner(id INTEGER PRIMARY KEY, img TEXT, url TEXT)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
 ];
@@ -53,9 +54,9 @@ async function requireAdmin(req, env, ip) {
   const [a, b] = (await Promise.all([given, enc.encode(password)].map(v => crypto.subtle.digest("SHA-256", v)))).map(x => new Uint8Array(x));
   if (a.reduce((diff, x, i) => diff | (x ^ b[i]), 0)) { await hit(env, "pw" + ip); throw new Bad("Parol noto'g'ri.", 401); }
 }
-async function body(req) {
+async function body(req, max = 500e3) {
   const raw = await req.text();
-  if (raw.length > 500e3) throw new Bad("Ma'lumot juda katta.", 413);
+  if (raw.length > max) throw new Bad("Ma'lumot juda katta.", 413);
   try { const v = JSON.parse(raw); if (v && typeof v === "object") return v; } catch {}
   throw new Bad("So'rov noto'g'ri.");
 }
@@ -79,6 +80,7 @@ async function api(req, env, ctx, url, ip) {
     ctx.waitUntil(update(env, u, url.origin).catch(e => console.error(e)));
     return { ok: true };
   }
+  if (route === "GET /api/banner") return (await all(env, "SELECT img,url FROM banner WHERE id=1"))[0] || {};
   if (route === "POST /api/click") {
     await limit(env, "c" + ip, 30, 3600e3);
     await bump(env, "confirm");
@@ -116,10 +118,18 @@ async function api(req, env, ctx, url, ip) {
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
   if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
-  const b = req.method === "POST" ? await body(req) : {};
+  const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : undefined) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
     if (!await setup(env, url.origin)) throw new Bad("Telegram rad etdi. Tokenni tekshiring.");
+  } else if (route === "POST /api/admin/banner") {
+    // Rasm yuborilmasa, avvalgisi qoladi va faqat havola yangilanadi.
+    const img = typeof b.img === "string" ? b.img : "", to = link(b.url);
+    if (b.remove) await run(env, "DELETE FROM banner");
+    else if (img) {
+      if (img.length > 1.45e6 || !/^data:image\/(jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(img)) throw new Bad("Banner juda katta yoki noto'g'ri. GIF 1 MB dan oshmasin.");
+      await run(env, "INSERT INTO banner(id,img,url) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET img=excluded.img, url=excluded.url", img, to);
+    } else await run(env, "UPDATE banner SET url=? WHERE id=1", to);
   } else if (route === "POST /api/admin/social") {
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
     if (phone && !/^\+?[\d ()-]{7,25}$/.test(phone)) throw new Bad("Telefon raqamini tekshiring.");

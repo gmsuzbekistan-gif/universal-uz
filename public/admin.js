@@ -17,6 +17,10 @@ async function load() {
   const d = await send("/api/admin/data");
   if (!$("cat").options.length) $("cat").append(...d.cats.map(c => el("option", null, c)));
   for (const i of $("social").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.social[i.name] || "";
+  const ban = await send("/api/banner");
+  $("bannerNow").hidden = !ban.img; $("bannerDel").hidden = !ban.img;
+  if (ban.img) $("bannerNow").src = ban.img;
+  if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
   $("panel").hidden = false; $("login").hidden = true;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {
@@ -51,12 +55,23 @@ function open(p) {
   if (p) for (const k of ["name", "price", "cat", "seller", "url", "descr"]) $("form").elements[k].value = p[k] || "";
   $("formD").showModal();
 }
-const shrink = async file => {
-  const img = await createImageBitmap(file), s = Math.min(1, 600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+const shrink = async (file, max = 600) => {
+  const img = await createImageBitmap(file), s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement("canvas");
   c.width = img.width * s; c.height = img.height * s;
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.8);
 };
+// GIF harakati saqlanishi uchun kichraytirilmaydi.
+const bannerData = file => {
+  if (file.type !== "image/gif") return shrink(file, 1200);
+  if (file.size > 1048576) throw new Error("GIF 1 MB dan oshmasin.");
+  return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(file); });
+};
+const saveBanner = async data => {
+  if (await act(async () => { await send("/api/admin/banner", await data()); $("bannerFile").value = ""; await load(); }, "banmsg")) $("banmsg").textContent = "Saqlandi.";
+};
+$("bannerForm").onsubmit = e => { e.preventDefault(); saveBanner(async () => { const f = $("bannerFile").files[0]; return { img: f ? await bannerData(f) : "", url: $("bannerForm").elements.url.value }; }); };
+$("bannerDel").onclick = () => confirm("Banner o'chirilsinmi?") && saveBanner(async () => ({ remove: true }));
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
 $("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
 $("bot").onclick = async () => { if (await act(() => send("/api/admin/bot", {}), "botmsg")) $("botmsg").textContent = "Bot ulandi. Telegram'da botingizga /start yozing."; };
