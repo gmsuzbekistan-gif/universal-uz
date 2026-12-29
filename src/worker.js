@@ -148,11 +148,13 @@ async function api(req, env, ctx, url, ip) {
   } else if (route === "POST /api/admin/adpay") {
     const extra = ["cprice", "iprice", "yprice"].map(k => b[k] ? Number(b[k]) : null);
     if (extra.some(v => v !== null && (!Number.isSafeInteger(v) || v < 1 || v > 1e9))) throw new Bad("Reklama narxini tekshiring.");
-    const must = b.must ? 1 : 0;
-    if (must && !chan && !env.TELEGRAM_CHANNEL) throw new Bad("Majburiy obuna uchun kanal manzilini yozing.");
-    if (chan) {
-      if (!/^@[A-Za-z0-9_]{5,32}$/.test(chan)) throw new Bad("Kanal manzilini @kanal_nomi ko'rinishida yozing.");
-      if (env.TELEGRAM_BOT_TOKEN && !await tg(env, "getChatAdministrators", { chat_id: chan })) throw new Bad("Avval botni shu kanalga administrator qilib qo'shing.");
+    const card = String(b.card || "").replace(/\s/g, ""), holder = String(b.holder || "").trim(), price = Number(b.price);
+    if (!card) await run(env, "DELETE FROM adpay");
+    else {
+      if (!/^\d{16}$/.test(card)) throw new Bad("Karta raqami 16 ta raqam bo'lishi kerak.");
+      if (!holder || holder.length > 60) throw new Bad("Karta egasining ismini yozing.");
+      if (!Number.isSafeInteger(price) || price < 1 || price > 1e9) throw new Bad("Reklama narxini yozing.");
+      await run(env, "INSERT INTO adpay(id,card,holder,price,cprice,iprice,yprice) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET card=excluded.card, holder=excluded.holder, price=excluded.price, cprice=excluded.cprice, iprice=excluded.iprice, yprice=excluded.yprice", card, holder, price, ...extra);
     }
   } else if (route === "POST /api/admin/social") {
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";
