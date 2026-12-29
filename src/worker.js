@@ -1,5 +1,6 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
 import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret } from "./bot.js";
+import SEED from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 const text = (v, max) => { v = typeof v === "string" ? v.trim() : ""; if (!v || v.length > max) throw new Bad("Maydonlarni tekshiring."); return v; };
@@ -21,6 +22,7 @@ function link(v) {
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, price INTEGER, cat TEXT, seller TEXT, img TEXT, approved INTEGER, url TEXT DEFAULT '', descr TEXT DEFAULT '')",
   "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, created INTEGER, name TEXT, phone TEXT, addr TEXT, items TEXT, total INTEGER, status INTEGER DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS seeds(k TEXT PRIMARY KEY)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
 ];
@@ -142,6 +144,11 @@ export default {
         // Eski bazaga yangi ustun qo'shiladi; bor bo'lsa xato e'tiborsiz qoldiriladi.
         await env.DB.prepare("ALTER TABLE orders ADD COLUMN tg INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN descr TEXT DEFAULT ''").run().catch(() => {});
+        // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
+        for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
+          env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),
+          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES(?)").bind(k),
+        ]);
         ready = true;
       }
       return reply(200, await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local"));
