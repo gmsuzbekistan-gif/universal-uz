@@ -9,7 +9,7 @@ function product(b, withImage) {
   if (!CATS.includes(b.cat)) throw new Bad("Turkum noto'g'ri.");
   const img = withImage && b.img ? String(b.img) : "";
   if (img && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
-  return [text(b.name, 80), price, b.cat, text(b.seller, 80), img];
+  return [text(b.name, 80), price, b.cat, text(b.seller || "UNIVERSAL.UZ", 80), img];
 }
 // Buyurtma havolasini faqat admin qo'ya oladi.
 function link(v) {
