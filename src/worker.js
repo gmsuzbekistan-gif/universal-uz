@@ -111,7 +111,9 @@ async function api(req, env, ctx, url, ip) {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
     if (!await setup(env, url.origin)) throw new Bad("Telegram rad etdi. Tokenni tekshiring.");
   } else if (route === "POST /api/admin/social") {
-    const values = SOCIAL.map(k => [k, link(b[k])]);
+    const phone = typeof b.phone === "string" ? b.phone.trim() : "";
+    if (phone && !/^\+?[\d ()-]{7,25}$/.test(phone)) throw new Bad("Telefon raqamini tekshiring.");
+    const values = [...SOCIAL.map(k => [k, link(b[k])]), ["phone", phone]];
     for (const [k, v] of values) await run(env, "INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, v);
   } else if (route === "POST /api/admin/product") {
     const descr = typeof b.descr === "string" ? b.descr.trim() : "";

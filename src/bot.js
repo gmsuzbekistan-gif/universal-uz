@@ -87,7 +87,8 @@ async function myOrders(env, chat) {
 }
 async function contact(env, chat) {
   const s = await all(env, "SELECT k,v FROM settings WHERE v<>''");
-  await say(env, chat, s.length ? "Bizning sahifalar:" : "Aloqa ma'lumotlari hali kiritilmagan.", s.map(x => [{ text: x.k[0].toUpperCase() + x.k.slice(1), url: x.v }]));
+  const phone = s.find(x => x.k === "phone")?.v;
+  await say(env, chat, s.length ? (phone ? "☎️ Telefon: " + phone + "\n\n" : "") + "Biz bilan aloqa:" : "Aloqa ma'lumotlari hali kiritilmagan.", s.filter(x => x.k !== "phone").map(x => [{ text: x.k[0].toUpperCase() + x.k.slice(1), url: x.v }]));
 }
 async function admin(env, chat, site) {
   const o = (await all(env, "SELECT SUM(status=0) AS new, COUNT(*) AS n, SUM(CASE WHEN status=2 THEN total ELSE 0 END) AS sum FROM orders"))[0];
