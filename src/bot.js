@@ -77,9 +77,15 @@ async function product(env, chat, id, site) {
   const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0];
   if (!p) return say(env, chat, "Bu mahsulot endi mavjud emas.");
   const text = p.name + "\n" + som(p.price) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
-  const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", url: p.url } : shopButton(site)]] };
+  const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", callback_data: "o:" + p.id } : shopButton(site)]] };
   if (p.img) return photo(env, chat, p.img, text, markup);
   await say(env, chat, text, markup.inline_keyboard);
+}
+// Havolaga o'tishdan oldin xaridor tasdiqlaydi yoki bekor qiladi.
+async function confirmOrder(env, chat, id) {
+  const p = (await all(env, "SELECT name,price,url FROM products WHERE id=? AND approved=1", id))[0];
+  if (!p?.url) return say(env, chat, "Bu mahsulot endi mavjud emas.");
+  await say(env, chat, "Buyurtmani tasdiqlaysizmi?\n\n" + p.name + "\n" + som(p.price), [[{ text: "✅ Tasdiqlash", url: p.url }], [{ text: "❌ Bekor qilish", callback_data: "x" }]]);
 }
 async function myOrders(env, chat) {
   const list = await all(env, "SELECT * FROM orders WHERE tg=? ORDER BY id DESC LIMIT 5", chat);
@@ -106,6 +112,8 @@ export async function update(env, u, site) {
   if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat);
   if (kind === "c") return category(env, chat, a, Math.max(0, Number(b) || 0));
   if (kind === "p") return product(env, chat, Number(a) || 0, site);
+  if (kind === "o") return confirmOrder(env, chat, Number(a) || 0);
+  if (kind === "x") return tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: "❌ Buyurtma bekor qilindi." });
   if (kind === "my" || (!cb && cmd === "/buyurtmalar")) return myOrders(env, chat);
   if (kind === "contact") return contact(env, chat);
   if (kind === "admin" || kind === "new" || kind === "s") {

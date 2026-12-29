@@ -22,12 +22,13 @@ function draw() {
     const card = el("article", "card");
     let pic;
     if (p.img) { pic = el("img"); pic.src = p.img; pic.alt = p.name; } else pic = el("div", "pic", p.name[0]);
-    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), ...(p.descr ? [el("div", "sm", p.descr)] : []), el("div", "sm", p.seller), p.url ? Object.assign(el("a", "buy", "Buyurtma berish"), { href: p.url, target: "_blank", rel: "noopener" }) : btn("Savatga", () => change(p.id, 1), "main"));
+    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), ...(p.descr ? [el("div", "sm", p.descr)] : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
     return card;
   }));
   $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";
   drawCart();
 }
+function ask(p) { $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
 function change(id, d) { cart[id] = Math.min(100, (cart[id] || 0) + d); if (cart[id] < 1) delete cart[id]; saveCart(); drawCart(); }
 function drawCart() {
   let total = 0, count = 0; const rows = [];
@@ -58,6 +59,7 @@ submit($("sell"), "smsg", async d => { await send("/api/requests", d); return "S
 $("q").oninput = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
+$("okLink").onclick = () => setTimeout(() => $("okD").close(), 0);
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
 send("/api/products").then(d => { products = d.products; cats = d.cats;
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
