@@ -137,8 +137,15 @@ async function api(req, env, ctx, url, ip) {
       if (img.length > 1.45e6 || !/^data:image\/(jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(img)) throw new Bad("Banner juda katta yoki noto'g'ri. GIF 1 MB dan oshmasin.");
       await run(env, "INSERT INTO banner(id,img,url) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET img=excluded.img, url=excluded.url", img, to);
     } else await run(env, "UPDATE banner SET url=? WHERE id=1", to);
+  } else if (route === "POST /api/admin/channel") {
+    const chan = String(b.channel || "").trim().replace(/^(https?:\/\/)?t\.me\//, "@"), must = b.must ? 1 : 0;
+    if (must && !chan && !env.TELEGRAM_CHANNEL) throw new Bad("Majburiy obuna uchun kanal manzilini yozing.");
+    if (chan) {
+      if (!/^@[A-Za-z0-9_]{5,32}$/.test(chan)) throw new Bad("Kanal manzilini @kanal_nomi ko'rinishida yozing.");
+      if (env.TELEGRAM_BOT_TOKEN && !await tg(env, "getChatAdministrators", { chat_id: chan })) throw new Bad("Kanal topilmadi yoki bot unda administrator emas. Avval botni kanalga admin qilib qo'shing.");
+    }
+    await run(env, "INSERT INTO chan(id,name,must) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, must=excluded.must", chan, must);
   } else if (route === "POST /api/admin/adpay") {
-    const chan = String(b.channel || "").trim().replace(/^(https?:\/\/)?t\.me\//, "@");
     const extra = ["cprice", "iprice", "yprice"].map(k => b[k] ? Number(b[k]) : null);
     if (extra.some(v => v !== null && (!Number.isSafeInteger(v) || v < 1 || v > 1e9))) throw new Bad("Reklama narxini tekshiring.");
     const must = b.must ? 1 : 0;
@@ -146,15 +153,6 @@ async function api(req, env, ctx, url, ip) {
     if (chan) {
       if (!/^@[A-Za-z0-9_]{5,32}$/.test(chan)) throw new Bad("Kanal manzilini @kanal_nomi ko'rinishida yozing.");
       if (env.TELEGRAM_BOT_TOKEN && !await tg(env, "getChatAdministrators", { chat_id: chan })) throw new Bad("Avval botni shu kanalga administrator qilib qo'shing.");
-    }
-    await run(env, "INSERT INTO chan(id,name,must) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, must=excluded.must", chan, must);
-    const card = String(b.card || "").replace(/\s/g, ""), holder = String(b.holder || "").trim(), price = Number(b.price);
-    if (!card) await run(env, "DELETE FROM adpay");
-    else {
-      if (!/^\d{16}$/.test(card)) throw new Bad("Karta raqami 16 ta raqam bo'lishi kerak.");
-      if (!holder || holder.length > 60) throw new Bad("Karta egasining ismini yozing.");
-      if (!Number.isSafeInteger(price) || price < 1 || price > 1e9) throw new Bad("Reklama narxini yozing.");
-      await run(env, "INSERT INTO adpay(id,card,holder,price,cprice,iprice,yprice) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET card=excluded.card, holder=excluded.holder, price=excluded.price, cprice=excluded.cprice, iprice=excluded.iprice, yprice=excluded.yprice", card, holder, price, ...extra);
     }
   } else if (route === "POST /api/admin/social") {
     const phone = typeof b.phone === "string" ? b.phone.trim() : "";

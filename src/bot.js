@@ -154,7 +154,7 @@ async function admin(env, chat, site) {
   const { stats: s } = await stats(env);
   const o = (await all(env, "SELECT SUM(status=0) AS new, COUNT(*) AS n, SUM(CASE WHEN status=2 THEN total ELSE 0 END) AS sum FROM orders"))[0];
   const p = (await all(env, "SELECT SUM(approved=1) AS n, SUM(approved=0) AS wait FROM products"))[0];
-  await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Bot foydalanuvchilari: " + s.users, "Saytga bugungi tashriflar: " + s.today, "7 kunlik tashriflar: " + s.week, "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
+  await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Majburiy obuna: " + ((await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must ? "yoqilgan (sizga qo'llanmaydi)" : "o'chirilgan"), "Bot foydalanuvchilari: " + s.users, "Saytga bugungi tashriflar: " + s.today, "7 kunlik tashriflar: " + s.week, "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
     [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "👥 Obunachilar", callback_data: "users" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
 }
 

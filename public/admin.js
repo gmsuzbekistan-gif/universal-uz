@@ -21,7 +21,8 @@ async function load() {
   $("bannerNow").hidden = !ban.img; $("bannerDel").hidden = !ban.img;
   if (ban.img) $("bannerNow").src = ban.img;
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
-  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) if (i.type === "checkbox") i.checked = d.must; else i.value = i.name === "channel" ? d.channel : d.ad?.[i.name] || "";
+  for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.ad?.[i.name] || "";
+  if (!$("chanForm").contains(document.activeElement)) { $("chanForm").elements.channel.value = d.channel; $("chanForm").elements.must.checked = d.must; }
   $("panel").hidden = false; $("login").hidden = true;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {
@@ -76,6 +77,11 @@ $("bannerDel").onclick = () => confirm("Banner o'chirilsinmi?") && saveBanner(as
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
 $("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
 $("adpay").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/adpay", Object.fromEntries(new FormData($("adpay")))), "admsg")) $("admsg").textContent = "Saqlandi."; };
+$("chanForm").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData($("chanForm")));
+  if (await act(() => send("/api/admin/channel", d), "chmsg")) $("chmsg").textContent = d.must ? "Saqlandi. Majburiy obuna YOQILDI (bot egasiga qo'llanmaydi, boshqa akkauntdan sinang)." : "Saqlandi. Majburiy obuna o'chirilgan.";
+};
 $("bot").onclick = async () => { if (await act(() => send("/api/admin/bot", {}), "botmsg")) $("botmsg").textContent = "Bot ulandi. Telegram'da botingizga /start yozing."; };
 $("refresh").onclick = () => act(load);
 $("add").onclick = () => open(null);
