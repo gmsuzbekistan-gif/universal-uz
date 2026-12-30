@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, broadcast } from "./bot.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
@@ -125,10 +125,16 @@ async function api(req, env, ctx, url, ip) {
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
   if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await all(env, "SELECT * FROM products ORDER BY approved, id DESC"), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
-  const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : undefined) : {};
+  const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : route === "POST /api/admin/broadcast" ? 1e6 : undefined) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
     if (!await setup(env, url.origin)) throw new Bad("Telegram rad etdi. Tokenni tekshiring.");
+  } else if (route === "POST /api/admin/broadcast") {
+    const msg = text(b.text, 1000), img = typeof b.img === "string" ? b.img : "";
+    if (img && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,900000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
+    const r = await broadcast(env, url.origin, { text: msg, img, fileId: String(b.fileId || "").slice(0, 300), after: Number(b.after) || 0, test: !!b.test });
+    if (r.error) throw new Bad(r.error);
+    return r;
   } else if (route === "POST /api/admin/banner") {
     // Rasm yuborilmasa, avvalgisi qoladi va faqat havola yangilanadi.
     const img = typeof b.img === "string" ? b.img : "", to = link(b.url);

@@ -43,6 +43,35 @@ export async function adOffer(env, p) {
   if (p.chek) await photo(env, chat, p.chek, info, markup);
   else await tg(env, "sendMessage", { chat_id: chat, text: info, reply_markup: markup });
 }
+// Obunachilarga xabar. Bepul tarifda bitta so'rovda tashqi chaqiruvlar soni cheklangan,
+// shuning uchun panel 20 tadan bo'lib yuboradi: after = oxirgi ishlangan foydalanuvchi ID si.
+export async function broadcast(env, site, { text, img, fileId, after, test }) {
+  if (!env.TELEGRAM_BOT_TOKEN) return { error: "TELEGRAM_BOT_TOKEN sozlanmagan." };
+  const owner = String(env.TELEGRAM_CHAT_ID || "").trim();
+  if (test && !owner) return { error: "TELEGRAM_CHAT_ID sozlanmagan." };
+  const list = test ? [{ id: owner }] : await all(env, "SELECT id FROM users WHERE id>? ORDER BY id LIMIT 20", after);
+  const out = { sent: 0, failed: 0, after, fileId, wait: 0, done: test || list.length < 20 };
+  const markup = { inline_keyboard: [[shopButton(site)]] };
+  for (const u of list) {
+    let method = "sendMessage", payload = { chat_id: u.id, text, reply_markup: markup }, headers = { "content-type": "application/json" };
+    if (out.fileId) { method = "sendPhoto"; payload = { chat_id: u.id, photo: out.fileId, caption: text, reply_markup: markup }; }
+    let request = JSON.stringify(payload);
+    if (img && !out.fileId) {
+      method = "sendPhoto"; headers = undefined; request = new FormData();
+      request.set("chat_id", u.id); request.set("caption", text); request.set("reply_markup", JSON.stringify(markup));
+      request.set("photo", new Blob([Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0))], { type: "image/jpeg" }), "p.jpg");
+    }
+    let r;
+    try { r = await (await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/" + method, { method: "POST", headers, body: request })).json(); }
+    catch { r = { ok: false }; }
+    // Telegram "sekinroq" desa, shu foydalanuvchidan keyinroq davom etiladi.
+    if (r.error_code === 429) { out.wait = r.parameters?.retry_after || 5; out.done = false; break; }
+    if (r.ok) { out.sent++; if (img) out.fileId ||= r.result?.photo?.at(-1)?.file_id || ""; }
+    else { out.failed++; if (test) return { error: "Telegram yubormadi: " + (r.description || "ulanmadi") }; }
+    if (!test) out.after = u.id;
+  }
+  return out;
+}
 // Kanal manzili: Cloudflare sozlamasi yoki boshqaruv panelidan.
 export async function channelName(env) {
   return env.TELEGRAM_CHANNEL || (await all(env, "SELECT name FROM chan WHERE id=1"))[0]?.name || "";

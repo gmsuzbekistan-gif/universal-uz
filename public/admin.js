@@ -69,6 +69,40 @@ const bannerData = file => {
   if (file.size > 1048576) throw new Error("GIF 1 MB dan oshmasin.");
   return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(file); });
 };
+// Xabar 20 tadan yuboriladi. Internet uzilsa, qayta bosilganda to'xtagan joyidan davom etadi.
+let castState = null;
+const castData = async () => {
+  const f = $("castFile").files[0];
+  return { text: $("castForm").elements.text.value.trim(), img: f ? await shrink(f, 1000) : "" };
+};
+const castBusy = on => { $("castTest").disabled = $("castAll").disabled = on; };
+$("castTest").onclick = async () => {
+  if (!$("castForm").reportValidity()) return;
+  castBusy(true);
+  if (await act(async () => send("/api/admin/broadcast", { ...await castData(), test: true }), "castmsg")) $("castmsg").textContent = "Sinov xabari Telegram'ingizga yuborildi.";
+  castBusy(false);
+};
+$("castForm").onsubmit = async e => {
+  e.preventDefault();
+  if (!confirm("Xabar BARCHA bot foydalanuvchilariga yuborilsinmi?")) return;
+  castBusy(true);
+  const ok = await act(async () => {
+    const d = await castData(), key = d.text + d.img;
+    if (castState?.key !== key) castState = { key, after: 0, fileId: "", sent: 0, failed: 0 };
+    for (;;) {
+      $("castmsg").textContent = "Yuborilmoqda… " + castState.sent + " ta. Sahifani yopmang.";
+      const r = await send("/api/admin/broadcast", { ...d, after: castState.after, fileId: castState.fileId });
+      Object.assign(castState, { after: r.after, fileId: r.fileId, sent: castState.sent + r.sent, failed: castState.failed + r.failed });
+      if (r.done) break;
+      if (r.wait) await new Promise(done => setTimeout(done, r.wait * 1000));
+    }
+  }, "castmsg");
+  if (ok) {
+    $("castmsg").textContent = "Tayyor. Yuborildi: " + castState.sent + (castState.failed ? ", yetib bormadi: " + castState.failed + " (botni bloklaganlar bo'lishi mumkin)" : "") + ".";
+    castState = null; $("castForm").reset();
+  } else $("castmsg").textContent += " \"Hammaga yuborish\"ni qayta bossangiz, davom etadi.";
+  castBusy(false);
+};
 const saveBanner = async data => {
   if (await act(async () => { await send("/api/admin/banner", await data()); $("bannerFile").value = ""; await load(); }, "banmsg")) $("banmsg").textContent = "Saqlandi.";
 };
