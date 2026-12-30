@@ -49,3 +49,33 @@ input.check{width:auto;margin-right:8px}
 .tools{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px}.card .tools button{margin:0;padding:4px 10px}.tools a{text-decoration:none;font-weight:600}
 .card.shared{border:2px solid var(--accent)}
 #aimsg{white-space:pre-line}
+/* E'lon berish oynasi */
+#sellD{padding:0;width:min(480px,calc(100% - 24px));max-height:92dvh;background:var(--bg);overscroll-behavior:contain}
+@media (max-width:520px){#sellD{width:100%;max-width:100%;margin:auto 0 0;border-radius:24px 24px 0 0;border:0}}
+.sheet-head{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:18px 16px;color:#fff;background:linear-gradient(120deg,#5b2ee5,#a62bc0)}
+.sheet-head h2{font-size:21px}.sheet-head p{margin:2px 0 0;font-size:13px;opacity:.9}
+.sheet-head button{flex:none;width:36px;height:36px;padding:0;border-radius:50%;background:#ffffff26;border-color:#ffffff40;color:#fff}
+.sheet-body{display:flex;flex-direction:column;gap:12px;padding:12px}.sheet-body p{margin:0;text-align:center}
+.sheet-body section,#places{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+#sell h3,#places legend{margin:0;font-size:16px;font-weight:800}
+#places legend{float:left;width:100%;padding:0}
+#sell .f{display:flex;flex-direction:column;gap:4px;min-width:0}#sell .f>span{font-size:13px;font-weight:600;color:var(--muted)}
+#sell .f input,#sell .f select{width:100%;min-width:0;background:var(--bg)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.drop{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:18px 12px;text-align:center;border:2px dashed var(--accent);border-radius:16px;background:var(--soft);cursor:pointer}
+.drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.drop i{font-style:normal;font-size:30px}.drop small{color:var(--muted)}
+.drop img{max-width:100%;max-height:180px;border-radius:12px;object-fit:contain}.drop.has i{display:none}
+.drop:focus-within{outline:3px solid var(--sun);outline-offset:2px}
+#places label{display:flex;align-items:center;gap:10px;padding:12px;border:2px solid var(--line);border-radius:14px;cursor:pointer}
+#places label:has(input:checked){border-color:var(--accent);background:var(--soft)}
+#places label input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent)}
+#places label i{font-style:normal;font-size:20px}#places label span{flex:1;min-width:0}
+#places label small{display:block;color:var(--muted);font-size:12px}#places label em{font-style:normal;font-weight:800;font-size:13px;white-space:nowrap}
+.bank{border-radius:16px;padding:16px;color:#fff;background:linear-gradient(135deg,#1b1240,#4a1fc9);display:flex;flex-direction:column;gap:10px}
+.bank small{opacity:.75}#payCard{font-size:21px;font-weight:800;letter-spacing:.06em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bank button{background:var(--sun);border-color:var(--sun);color:#221a00;font-size:13px;padding:7px 12px}
+.sheet-foot{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:var(--card);border-top:1px solid var(--line)}
+.sheet-foot p{margin:0;text-align:center;font-weight:600}.sheet-foot p:empty{display:none}
+.total{display:flex;justify-content:space-between;align-items:baseline}.total b{font-size:20px;font-variant-numeric:tabular-nums}
+.sheet-foot .main{padding:14px;font-size:16px}

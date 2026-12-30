@@ -97,12 +97,13 @@ function showPlaces(d) {
 function showPay(ad) {
   if (!ad) return;
   const cost = { site: ad.price, channel: ad.cprice || ad.price, instagram: ad.iprice, youtube: ad.yprice };
+  for (const l of $("places").querySelectorAll("label")) if (cost[l.dataset.p]) l.querySelector("em").textContent = som(cost[l.dataset.p]);
   const fee = () => { $("payPrice").textContent = som(picked().reduce((sum, k) => sum + cost[k], 0)); };
   $("places").onchange = fee; $("sell").addEventListener("reset", () => setTimeout(fee)); fee();
   $("payCard").textContent = ad.card.replace(/(\d{4})(?=\d)/g, "$1 ");
   $("payHolder").textContent = ad.holder;
   $("payCopy").onclick = () => navigator.clipboard.writeText(ad.card).then(() => $("payCopy").textContent = "✅ Nusxalandi").catch(() => {});
-  $("pay").hidden = false; $("chekBox").hidden = false; $("chek").required = true;
+  $("pay").hidden = false; $("total").hidden = false; $("chekBox").hidden = false; $("chek").required = true;
 }
 function submit(form, out, fn) {
   form.onsubmit = async e => {
@@ -124,6 +125,13 @@ submit($("sell"), "smsg", async d => {
   d.img = await shrink($("sellImg").files[0]); d.chek = await shrink($("chek").files[0]);
   await send("/api/requests", d); return "So'rov yuborildi. To'lov tekshirilgach saytda chiqadi.";
 });
+// Tanlangan rasm darrov ko'rinadi.
+for (const id of ["sellImg", "chek"]) {
+  const input = $(id), box = input.parentElement, img = box.querySelector("img");
+  const show = () => { const f = input.files[0]; URL.revokeObjectURL(img.src); if (f) img.src = URL.createObjectURL(f); img.hidden = !f; box.classList.toggle("has", !!f); };
+  input.onchange = show;
+  $("sell").addEventListener("reset", () => setTimeout(show));
+}
 $("q").oninput = draw;
 $("sort").onchange = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
