@@ -138,6 +138,7 @@ export async function setup(env, site) {
   return true;
 }
 
+const shareButton = (site, p) => ({ text: "↗️ Ulashish", url: "https://t.me/share/url?url=" + encodeURIComponent(site + "/?p=" + p.id) + "&text=" + encodeURIComponent(p.name + " — " + som(p.price)) });
 const shopButton = site => ({ text: "🛍 Do'konni ochish", web_app: { url: site + "/" } });
 async function menu(env, chat, site) {
   const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "👤 Profil", callback_data: "me" }, { text: "☎️ Aloqa", callback_data: "contact" }]];
@@ -163,7 +164,7 @@ async function product(env, chat, id, site) {
   const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0];
   if (!p) return say(env, chat, "Bu mahsulot endi mavjud emas.");
   const text = p.name + "\n" + cost(p) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
-  const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", callback_data: "o:" + p.id } : shopButton(site)]] };
+  const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", callback_data: "o:" + p.id } : shopButton(site)], [shareButton(site, p)]] };
   if (p.img) return photo(env, chat, p.img, text, markup);
   await say(env, chat, text, markup.inline_keyboard);
 }

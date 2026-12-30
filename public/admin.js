@@ -71,7 +71,7 @@ function drawProducts() {
     const c = el("article", "item"), top = el("div", "goods"), info = el("div", "info"), foot = el("div", "actions");
     const pic = p.img ? Object.assign(el("img", "thumb"), { src: p.img, alt: "" }) : el("span", "thumb", p.name.slice(0, 1).toUpperCase());
     const state = p.approved === 2 ? "Tasdiqlangan (saytda emas)" : p.approved ? "Saytda" : "Tasdiq kutmoqda";
-    info.append(el("b", null, p.name), el("div", "price", som(p.price)), ...(p.oldprice > p.price ? [el("div", "sm", "Chegirma, eski narx: " + som(p.oldprice))] : []), el("div", "sm", p.cat + " · " + p.seller), el("span", "tag " + (p.approved ? "t2" : "t0"), state));
+    info.append(el("b", null, p.name), el("div", "price", som(p.price)), ...(p.oldprice > p.price ? [el("div", "sm", "Chegirma, eski narx: " + som(p.oldprice))] : []), el("div", "sm", p.cat + " · " + p.seller + (p.pics?.length ? " · " + (p.pics.length + 1) + " ta rasm" : "")), el("span", "tag " + (p.approved ? "t2" : "t0"), state));
     top.append(pic, info);
     c.append(top);
     if (!p.approved && p.place) c.append(el("div", "sm", "Qayerga: " + p.place.split(",").map(k => ({ site: "Sayt", channel: "Telegram kanal", instagram: "Instagram", youtube: "YouTube", both: "Sayt, Telegram kanal" })[k] || k).join(", ")));
@@ -100,6 +100,8 @@ show("home");
 function open(p) {
   editing = p; $("form").reset(); $("fmsg").textContent = "";
   if (p) for (const k of ["name", "price", "oldprice", "cat", "seller", "url", "descr"]) $("form").elements[k].value = p[k] || "";
+  $("clearBox").hidden = !p?.pics?.length;
+  $("picCount").textContent = p?.pics?.length || 0;
   $("formD").showModal();
 }
 const shrink = async (file, max = 600) => {
@@ -171,6 +173,10 @@ $("form").onsubmit = async e => {
     const d = Object.fromEntries(new FormData($("form"))), f = $("file").files[0];
     d.img = f ? await shrink(f) : editing?.img || "";
     if (editing) d.id = editing.id;
+    const files = [...$("more").files];
+    if (files.length > 4) throw new Error("Qo'shimcha rasm 4 tadan oshmasin.");
+    d.more = await Promise.all(files.map(x => shrink(x)));
+    d.clearPics = $("clearPics").checked;
     await send("/api/admin/product", d);
   }, "fmsg");
   if (ok) { $("formD").close(); act(load); }

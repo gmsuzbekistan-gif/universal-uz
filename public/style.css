@@ -43,3 +43,8 @@ input.check{width:auto;margin-right:8px}
 .old{color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap}
 .off{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#d92d42;color:#fff;font-size:12px}
 .sort{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;color:var(--muted);font-size:13px}.sort select{padding:7px 10px;font-size:14px}
+.gallery{position:relative;min-width:0}.track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px;cursor:pointer}
+.track img{flex:0 0 100%;scroll-snap-align:start;border-radius:0}
+.count{position:absolute;right:6px;bottom:6px;padding:1px 8px;border-radius:999px;background:#000a;color:#fff;font-size:12px}
+.tools{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px}.card .tools button{margin:0;padding:4px 10px}.tools a{text-decoration:none;font-weight:600}
+.card.shared{border:2px solid var(--accent)}
