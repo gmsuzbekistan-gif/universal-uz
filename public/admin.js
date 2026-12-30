@@ -23,35 +23,80 @@ async function load() {
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
   for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.ad?.[i.name] || "";
   if (!$("chanForm").contains(document.activeElement)) { $("chanForm").elements.channel.value = d.channel; $("chanForm").elements.must.checked = d.must; }
-  $("panel").hidden = false; $("login").hidden = true;
+  $("panel").hidden = false; $("login").hidden = true; $("refresh").hidden = false;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
-  $("stats").replaceChildren(...[["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Buyurtmalar", s.orders], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll], ["Yakunlangan savdo", som(s.sales)]].map(([name, v]) => {
-    const c = el("div", "card"); c.append(el("div", "sm", name), el("div", "price", String(v))); return c;
+  $("stats").replaceChildren(...[["Yangi buyurtmalar", d.orders.filter(o => !o.status).length, "hot"], ["Jami buyurtmalar", s.orders], ["Yakunlangan savdo", som(s.sales), "wide"], ["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll]].map(([name, v, kind]) => {
+    const c = el("div", "stat " + (kind || "")); c.append(el("small", null, name), el("b", null, String(v))); return c;
   }));
+  data = d;
+  badge("orders", d.orders.filter(o => !o.status).length);
+  badge("goods", d.products.filter(p => !p.approved).length);
+  drawOrders(); drawProducts();
   $("users").replaceChildren(...d.users.map(u => {
-    const c = el("div", "card");
-    c.append(el("b", null, u.name || "Ismsiz"), u.username ? Object.assign(el("a", null, "@" + u.username), { href: "https://t.me/" + encodeURIComponent(u.username), target: "_blank", rel: "noopener" }) : el("div", "sm", "ID: " + u.id), el("div", "sm", "Buyurtmalar: " + u.orders), el("div", "sm", "Qo'shilgan: " + when(u.first)), el("div", "sm", "Oxirgi faollik: " + when(u.seen)));
+    const c = el("div", "item user"), info = el("div", "info");
+    info.append(el("b", null, u.name || "Ismsiz"), u.username ? Object.assign(el("a", null, "@" + u.username), { href: "https://t.me/" + encodeURIComponent(u.username), target: "_blank", rel: "noopener" }) : el("div", "sm", "ID " + u.id), el("div", "sm", "Qo'shilgan: " + when(u.first) + " · Oxirgi: " + when(u.seen) + " · Buyurtma: " + u.orders));
+    c.append(el("span", "ava", (u.name || "?").slice(0, 1).toUpperCase()), info);
     return c;
   }));
-  if (!d.users.length) $("users").append(el("p", "sm", "Hozircha foydalanuvchi yo'q. Botga /start yozilganda shu yerda ko'rinadi."));
-  $("orders").replaceChildren(...d.orders.map(o => {
-    const c = el("div", "card"), sel = el("select");
+  if (!d.users.length) $("users").append(empty("Hozircha foydalanuvchi yo'q. Botga /start yozilganda shu yerda ko'rinadi."));
+}
+let data = { orders: [], products: [] }, filter = -1;
+const empty = x => el("p", "empty", x);
+const badge = (tab, n) => { $("n-" + tab).textContent = n; $("n-" + tab).hidden = !n; };
+function drawOrders() {
+  $("ofilter").replaceChildren(...["Hammasi", ...STAT].map((name, i) => {
+    const b = btn(name, () => { filter = i - 1; drawOrders(); });
+    b.setAttribute("aria-pressed", filter === i - 1);
+    return b;
+  }));
+  const list = data.orders.filter(o => filter < 0 || o.status === filter);
+  $("orders").replaceChildren(...list.map(o => {
+    const c = el("article", "item order s" + o.status), head = el("div", "row"), foot = el("div", "row"), sel = el("select");
     sel.setAttribute("aria-label", "Holati");
     STAT.forEach((s, i) => { const op = el("option", null, s); op.value = i; sel.append(op); });
     sel.value = o.status;
-    sel.onchange = () => act(() => send("/api/admin/status", { id: o.id, status: Number(sel.value) }));
-    c.append(el("b", null, "№" + o.id + " · " + o.name), el("div", null, o.phone), el("div", null, o.addr), el("div", null, o.items.map(i => i.name + " × " + i.k).join(", ")), el("div", "price", som(o.total)), el("div", "sm", new Date(o.created).toLocaleString("ru-RU")), sel);
+    sel.onchange = async () => { if (await act(() => send("/api/admin/status", { id: o.id, status: Number(sel.value) }))) act(load); };
+    head.append(el("b", null, "№" + o.id + " · " + o.name), el("span", "tag t" + o.status, STAT[o.status]));
+    foot.append(el("div", "price", som(o.total)), sel);
+    c.append(head, Object.assign(el("a", null, o.phone), { href: "tel:" + o.phone.replace(/[^+\d]/g, "") }), el("div", null, o.addr), el("div", "sm", o.items.map(i => i.name + " × " + i.k).join(", ")), el("div", "sm", new Date(o.created).toLocaleString("ru-RU")), foot);
     return c;
   }));
-  if (!d.orders.length) $("orders").append(el("p", "sm", "Hozircha buyurtma yo'q."));
-  $("products").replaceChildren(...d.products.map(p => {
-    const c = el("div", "card");
-    const del = btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }));
-    c.append(el("b", null, p.name), el("div", null, som(p.price) + " · " + p.cat), el("div", "sm", p.seller), el("div", "sm", p.approved === 2 ? "Tasdiqlangan (saytda emas): " + p.place : p.approved ? "Saytda" : "Tasdiq kutmoqda: " + (p.place || "site")), ...(p.chek ? [el("div", "sm", "To'lov cheki:"), Object.assign(el("img"), { src: p.chek, alt: "To'lov cheki", className: "preview" })] : []), btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"), del);
-    return c;
-  }));
-  if (!d.products.length) $("products").append(el("p", "sm", "Hozircha mahsulot yo'q."));
+  if (!list.length) $("orders").append(empty("Bu yerda buyurtma yo'q."));
 }
+function drawProducts() {
+  const q = $("q").value.trim().toLowerCase();
+  // Tasdiq kutayotganlar tepada turadi.
+  const list = data.products.filter(p => p.name.toLowerCase().includes(q)).sort((a, b) => (a.approved === 0 ? 0 : 1) - (b.approved === 0 ? 0 : 1));
+  $("products").replaceChildren(...list.map(p => {
+    const c = el("article", "item"), top = el("div", "goods"), info = el("div", "info"), foot = el("div", "actions");
+    const pic = p.img ? Object.assign(el("img", "thumb"), { src: p.img, alt: "" }) : el("span", "thumb", p.name.slice(0, 1).toUpperCase());
+    const state = p.approved === 2 ? "Tasdiqlangan (saytda emas)" : p.approved ? "Saytda" : "Tasdiq kutmoqda";
+    info.append(el("b", null, p.name), el("div", "price", som(p.price)), el("div", "sm", p.cat + " · " + p.seller), el("span", "tag " + (p.approved ? "t2" : "t0"), state));
+    top.append(pic, info);
+    c.append(top);
+    if (!p.approved && p.place) c.append(el("div", "sm", "Qayerga: " + p.place.split(",").map(k => ({ site: "Sayt", channel: "Telegram kanal", instagram: "Instagram", youtube: "YouTube", both: "Sayt, Telegram kanal" })[k] || k).join(", ")));
+    if (p.chek) {
+      const proof = el("details");
+      proof.append(el("summary", null, "To'lov chekini ko'rish"), Object.assign(el("img", "preview"), { src: p.chek, alt: "To'lov cheki" }));
+      c.append(proof);
+    }
+    foot.append(btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"),
+      btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }), "danger"));
+    c.append(foot);
+    return c;
+  }));
+  if (!list.length) $("products").append(empty(q ? "Bunday mahsulot topilmadi." : "Hozircha mahsulot yo'q."));
+}
+$("q").oninput = drawProducts;
+function show(tab) {
+  for (const s of document.querySelectorAll("[data-page]")) s.hidden = s.dataset.page !== tab;
+  for (const b of $("tabs").children) b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");
+  scrollTo(0, 0);
+}
+for (const b of $("tabs").children) b.onclick = () => show(b.dataset.tab);
+for (const b of document.querySelectorAll("[data-go]")) b.onclick = () => show(b.dataset.go);
+for (const b of document.querySelectorAll("[data-add]")) b.onclick = () => open(null);
+show("home");
 function open(p) {
   editing = p; $("form").reset(); $("fmsg").textContent = "";
   if (p) for (const k of ["name", "price", "cat", "seller", "url", "descr"]) $("form").elements[k].value = p[k] || "";
