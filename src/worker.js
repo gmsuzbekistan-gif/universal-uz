@@ -251,6 +251,9 @@ export default {
           // Telefon raqamlari "Aloqa" bo'limiga ham qo'yiladi (kiritilmagan bo'lsa).
           env.DB.prepare("INSERT INTO settings(k,v) SELECT 'phone',? WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='phone-1') ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE settings.v=''").bind("+998 33 570 06 96, +998 94 444 06 96"),
           env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('phone-1')"),
+          // AI yordamchi uchun boshlang'ich ma'lumot (egasi yozmagan bo'lsa).
+          env.DB.prepare("INSERT INTO ai(id,off,info) SELECT 1,0,? WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='ai-1') ON CONFLICT(id) DO UPDATE SET info=excluded.info WHERE COALESCE(ai.info,'')=''").bind("UNIVERSAL.UZ har xil turdagi mahsulotlar marketpleysi. Yetkazib berish mavjud; narxi va muddati mahsulot tavsifida ko'rsatilgan bo'lsa shuni ayt, bo'lmasa operatordan aniqlashni maslahat ber. To'lov tartibi va kafolat bo'yicha ham operatorga yo'naltir. Buyurtma berish uchun mijoz mahsulot tugmasini bosadi yoki do'konni ochadi."),
+          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('ai-1')"),
         ]);
         ready = true;
       }
