@@ -84,7 +84,7 @@ async function api(req, env, ctx, url, ip) {
     return { ok: true };
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await all(env, "SELECT id,name,price,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC") };
+  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await all(env, "SELECT id,name,price,oldprice,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC") };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -171,14 +171,17 @@ async function api(req, env, ctx, url, ip) {
     const descr = typeof b.descr === "string" ? b.descr.trim() : "";
     if (descr.length > 500) throw new Bad("Tavsif 500 belgidan oshmasin.");
     const f = [...product(b, true), link(b.url), descr];
+    // Eski narx kiritilsa, chegirma ko'rsatiladi.
+    const was = b.oldprice ? Number(b.oldprice) : null;
+    if (was !== null && (!Number.isSafeInteger(was) || was <= f[1] || was > 1e10)) throw new Bad("Eski narx yangi narxdan katta bo'lishi kerak.");
     const old = b.id ? (await all(env, "SELECT approved FROM products WHERE id=?", Number(b.id)))[0]?.approved : undefined;
     if (b.id) {
-      await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,descr=? WHERE id=?", ...f, Number(b.id));
+      await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,descr=?,oldprice=? WHERE id=?", ...f, was, Number(b.id));
       // Kutayotgan so'rov tanlangan joyga chiqariladi.
       if (old === 0 && (await publishAd(env, Number(b.id), url.origin))?.failed) throw new Bad("Kanalga chiqmadi. Bot kanalda admin ekanini tekshiring.");
     }
-    else await run(env, "INSERT INTO products(name,price,cat,seller,img,url,descr,approved) VALUES(?,?,?,?,?,?,?,1)", ...f);
-    if (!b.id) ctx.waitUntil(postChannel(env, { name: f[0], price: f[1], img: f[4], descr: f[6] }, f[5] || url.origin));
+    else await run(env, "INSERT INTO products(name,price,cat,seller,img,url,descr,oldprice,approved) VALUES(?,?,?,?,?,?,?,?,1)", ...f, was);
+    if (!b.id) ctx.waitUntil(postChannel(env, { name: f[0], price: f[1], img: f[4], descr: f[6], oldprice: was }, f[5] || url.origin));
   } else if (route === "POST /api/admin/delete") await run(env, "DELETE FROM products WHERE id=?", Number(b.id) || 0);
   else if (route === "POST /api/admin/status") {
     if (![0, 1, 2, 3].includes(b.status)) throw new Bad("Holat noto'g'ri.");
@@ -204,6 +207,7 @@ export default {
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN iprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN yprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN must INTEGER DEFAULT 0").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
         // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),

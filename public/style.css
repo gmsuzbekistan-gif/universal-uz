@@ -40,3 +40,6 @@ footer{border-top:1px solid var(--line);padding-block:18px;color:var(--muted);fo
 .pay{border:2px dashed var(--accent);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px}.pay[hidden]{display:none}.card .preview{aspect-ratio:auto;width:auto}
 fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 14px}fieldset[hidden],fieldset label[hidden]{display:none}fieldset input{width:auto;margin-right:8px}fieldset label{display:block}
 input.check{width:auto;margin-right:8px}
+.old{color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap}
+.off{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#d92d42;color:#fff;font-size:12px}
+.sort{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;color:var(--muted);font-size:13px}.sort select{padding:7px 10px;font-size:14px}

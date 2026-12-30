@@ -1,6 +1,9 @@
 // Telegram bot: katalog, do'kon oynasi, mijoz buyurtmalari va egasi uchun boshqaruv.
 export const STAT = ["Yangi", "Yuborildi", "Yakunlandi", "Bekor qilindi"];
 const som = n => Number(n).toLocaleString("ru-RU") + " so'm";
+// Chegirma bo'lsa, narx yoniga eski narx va foiz qo'shiladi.
+const off = p => p.oldprice > p.price ? Math.max(1, Math.round((1 - p.price / p.oldprice) * 100)) : 0;
+const cost = p => som(p.price) + (off(p) ? " (eski narx: " + som(p.oldprice) + ", -" + off(p) + "%)" : "");
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -79,7 +82,7 @@ export async function channelName(env) {
 export async function postChannel(env, p, link) {
   const chat = await channelName(env);
   if (!chat) return false;
-  const text = [p.name, som(p.price), p.descr || null, p.seller ? "👤 " + p.seller : null, "🛒 " + link].filter(Boolean).join("\n");
+  const text = [p.name, cost(p), p.descr || null, p.seller ? "👤 " + p.seller : null, "🛒 " + link].filter(Boolean).join("\n");
   return p.img ? photo(env, chat, p.img, text) : tg(env, "sendMessage", { chat_id: chat, text });
 }
 export const PLACES = { site: "Sayt", channel: "Telegram kanal", instagram: "Instagram", youtube: "YouTube" };
@@ -147,8 +150,8 @@ async function categories(env, chat) {
   await say(env, chat, "Turkumni tanlang:", list.map(c => [{ text: c.cat + " (" + c.n + ")", callback_data: "c:" + c.cat + ":0" }]));
 }
 async function category(env, chat, cat, page) {
-  const list = await all(env, "SELECT id,name,price FROM products WHERE approved=1 AND cat=? ORDER BY id DESC LIMIT 9 OFFSET ?", cat, page * 8);
-  const rows = list.slice(0, 8).map(p => [{ text: p.name + " · " + som(p.price), callback_data: "p:" + p.id }]);
+  const list = await all(env, "SELECT id,name,price,oldprice FROM products WHERE approved=1 AND cat=? ORDER BY id DESC LIMIT 9 OFFSET ?", cat, page * 8);
+  const rows = list.slice(0, 8).map(p => [{ text: (off(p) ? "🔥 -" + off(p) + "% " : "") + p.name + " · " + som(p.price), callback_data: "p:" + p.id }]);
   const nav = [];
   if (page) nav.push({ text: "← Oldingi", callback_data: "c:" + cat + ":" + (page - 1) });
   if (list.length > 8) nav.push({ text: "Keyingi →", callback_data: "c:" + cat + ":" + (page + 1) });
@@ -159,7 +162,7 @@ async function category(env, chat, cat, page) {
 async function product(env, chat, id, site) {
   const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0];
   if (!p) return say(env, chat, "Bu mahsulot endi mavjud emas.");
-  const text = p.name + "\n" + som(p.price) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
+  const text = p.name + "\n" + cost(p) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
   const markup = { inline_keyboard: [[p.url ? { text: "🛒 Buyurtma berish", callback_data: "o:" + p.id } : shopButton(site)]] };
   if (p.img) return photo(env, chat, p.img, text, markup);
   await say(env, chat, text, markup.inline_keyboard);

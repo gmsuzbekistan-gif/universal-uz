@@ -4,6 +4,9 @@ const tgData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") |
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const btn = (x, f, c) => { const b = el("button", c, x); b.type = "button"; b.onclick = f; return b; };
 const som = n => n.toLocaleString("ru-RU") + " so'm";
+const off = p => p.oldprice > p.price ? Math.max(1, Math.round((1 - p.price / p.oldprice) * 100)) : 0;
+const SORT = { cheap: (a, b) => a.price - b.price, dear: (a, b) => b.price - a.price, sale: (a, b) => off(b) - off(a) };
+const SALE = "🔥 Chegirmalar";
 let products = [], cats = [], cat = "Barchasi", cart = {};
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 const saveCart = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
@@ -15,14 +18,17 @@ async function send(url, data) {
   return j;
 }
 function draw() {
-  $("chips").replaceChildren(...["Barchasi", ...cats].map(c => { const b = btn(c, () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
+  $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...cats].map(c => { const b = btn(c, () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
   const s = $("q").value.trim().toLowerCase();
-  const list = products.filter(p => (cat === "Barchasi" || p.cat === cat) && p.name.toLowerCase().includes(s));
+  const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : p.cat === cat)) && p.name.toLowerCase().includes(s));
+  if (SORT[$("sort").value]) list.sort(SORT[$("sort").value]);
   $("grid").replaceChildren(...list.map(p => {
     const card = el("article", "card");
     let pic;
     if (p.img) { pic = el("img"); pic.src = p.img; pic.alt = p.name; } else pic = el("div", "pic", p.name[0]);
-    card.append(pic, el("div", "price", som(p.price)), el("div", null, p.name), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
+    const price = el("div", "price", som(p.price));
+    if (off(p)) price.append(" ", el("s", "old", som(p.oldprice)), el("span", "off", "-" + off(p) + "%"));
+    card.append(pic, price, el("div", null, p.name), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
     return card;
   }));
   $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";
@@ -90,6 +96,7 @@ submit($("sell"), "smsg", async d => {
   await send("/api/requests", d); return "So'rov yuborildi. To'lov tekshirilgach saytda chiqadi.";
 });
 $("q").oninput = draw;
+$("sort").onchange = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
 $("okLink").onclick = () => fetch("/api/click", { method: "POST", keepalive: true }).catch(() => {}) && setTimeout(() => $("okD").close(), 0);
