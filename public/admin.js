@@ -23,6 +23,7 @@ async function load() {
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
   for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.ad?.[i.name] || "";
   if (!$("chanForm").contains(document.activeElement)) { $("chanForm").elements.channel.value = d.channel; $("chanForm").elements.must.checked = d.must; }
+  if (!$("aiForm").contains(document.activeElement)) { $("aiForm").elements.on.checked = !d.ai.off; $("aiForm").elements.info.value = d.ai.info || ""; }
   $("panel").hidden = false; $("login").hidden = true; $("refresh").hidden = false;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Yangi buyurtmalar", d.orders.filter(o => !o.status).length, "hot"], ["Jami buyurtmalar", s.orders], ["Yakunlangan savdo", som(s.sales), "wide"], ["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll]].map(([name, v, kind]) => {
@@ -88,6 +89,14 @@ function drawProducts() {
   if (!list.length) $("products").append(empty(q ? "Bunday mahsulot topilmadi." : "Hozircha mahsulot yo'q."));
 }
 $("q").oninput = drawProducts;
+$("aiForm").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/ai", Object.fromEntries(new FormData($("aiForm")))), "aimsg")) $("aimsg").textContent = "Saqlandi."; };
+$("aiTest").onclick = async () => {
+  let answer;
+  $("aiTest").disabled = true; $("aimsg").textContent = "O'ylayapti…";
+  if (await act(async () => { answer = (await send("/api/admin/aitest", { q: $("aiq").value })).answer; }, "aimsg")) $("aimsg").textContent = answer;
+  $("aiTest").disabled = false;
+};
+$("aiq").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("aiTest").click(); } };
 $("export").onclick = async () => {
   $("export").disabled = true;
   if (await act(() => send("/api/admin/export", {}), "exmsg")) $("exmsg").textContent = "Fayl Telegram'ingizga yuborildi.";

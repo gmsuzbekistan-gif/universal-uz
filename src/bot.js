@@ -158,7 +158,7 @@ const shopButton = site => ({ text: "🛍 Do'konni ochish", web_app: { url: site
 async function menu(env, chat, site) {
   const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "👤 Profil", callback_data: "me" }, { text: "☎️ Aloqa", callback_data: "contact" }]];
   if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
-  await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", rows);
+  await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang." + (await aiOn(env) ? "\n\n🤖 Savolingiz bo'lsa, shunchaki yozing: AI yordamchi javob beradi." : ""), rows);
 }
 async function categories(env, chat) {
   const list = await all(env, "SELECT cat, COUNT(*) AS n FROM products WHERE approved=1 GROUP BY cat ORDER BY cat");
@@ -248,6 +248,47 @@ async function needsSub(env, user) {
   } catch { return ""; }
 }
 
+// AI yordamchi (Cloudflare Workers AI). Faqat javob beradi: buyurtmani mijoz tugma orqali o'zi beradi.
+const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+export async function askAI(env, question, site) {
+  const list = await all(env, "SELECT id,name,price,oldprice,cat,descr FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
+  const phone = (await all(env, "SELECT v FROM settings WHERE k='phone'"))[0]?.v;
+  const info = (await all(env, "SELECT info FROM ai WHERE id=1"))[0]?.info;
+  const system = ["Sen UNIVERSAL.UZ internet do'konining maslahatchisisan.",
+    "Mijoz qaysi tilda yozsa, o'sha tilda javob ber; asosan sodda o'zbek tilida (lotin yozuvi). Qisqa, 2-5 gap, muloyim yoz. Markdown ishlatma.",
+    "Faqat quyidagi ma'lumotga tayan. Mahsulot, narx, chegirma, yetkazib berish muddati yoki kafolatni o'ylab topma. Bilmasang, operator bilan bog'lanishni ayt.",
+    "Buyurtmani o'zing qabul qilma: mijozga javob ostidagi mahsulot tugmasini yoki do'kon tugmasini bosishni ayt. Parol, karta raqami yoki SMS kod so'rama.",
+    "Do'konga aloqasi yo'q savollarga javob berma, do'kon mavzusiga qaytar.",
+    phone ? "Operator telefoni: " + phone : "", info ? "Do'kon haqida: " + info : "", "Do'kon manzili: " + site,
+    "Mahsulotlar:", ...list.map(p => "- " + p.name + " | " + cost(p) + " | " + p.cat + (p.descr ? " | " + p.descr.slice(0, 160).replace(/\s+/g, " ") : "")),
+    list.length ? "" : "Hozircha mahsulot yo'q."].filter(Boolean).join("\n");
+  const out = await env.AI.run(AI_MODEL, { messages: [{ role: "system", content: system }, { role: "user", content: question.slice(0, 500) }],
+    max_completion_tokens: 500, chat_template_kwargs: { enable_thinking: false } });
+  const answer = String(out?.choices?.[0]?.message?.content || out?.response || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/\*\*/g, "").trim();
+  if (!answer) throw new Error("AI bo'sh javob qaytardi");
+  // Javobda yoki savolda tilga olingan mahsulotlar tugma bo'lib chiqadi.
+  const low = answer.toLowerCase(), words = question.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(w => w.length > 3);
+  let found = list.filter(p => low.includes(p.name.toLowerCase()));
+  if (!found.length) found = list.filter(p => words.some(w => p.name.toLowerCase().includes(w)));
+  return { answer: answer.slice(0, 3000), found: found.slice(0, 3) };
+}
+const aiOn = async env => !!env.AI && !(await all(env, "SELECT off FROM ai WHERE id=1"))[0]?.off;
+// Bepul limit tugab qolmasligi uchun: bir kishiga kuniga 20 ta, hammaga 400 ta savol.
+async function aiChat(env, chat, question, site) {
+  const used = async k => (await all(env, "SELECT n FROM stats WHERE day=? AND k=?", day(), k))[0]?.n || 0;
+  if (!await aiOn(env) || await used("ai:" + chat) >= 20 || await used("ai") >= 400) return menu(env, chat, site);
+  await bump(env, "ai:" + chat); await bump(env, "ai");
+  await tg(env, "sendChatAction", { chat_id: chat, action: "typing" });
+  try {
+    const { answer, found } = await askAI(env, question, site);
+    await say(env, chat, answer, [...found.map(p => [{ text: "🛒 " + p.name + " · " + som(p.price), callback_data: "p:" + p.id }]),
+      [shopButton(site)], [{ text: "☎️ Operator", callback_data: "contact" }]]);
+  } catch (e) {
+    console.error("AI", e.message);
+    await menu(env, chat, site);
+  }
+}
+
 export async function update(env, u, site) {
   const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
   if (!msg || !from || msg.chat.type !== "private") return;
@@ -286,6 +327,7 @@ export async function update(env, u, site) {
     if (o) await tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: orderText(o), reply_markup: { inline_keyboard: [orderButtons(o.id)] } });
     return;
   }
+  if (!cb && msg.text && !msg.text.startsWith("/")) return aiChat(env, chat, msg.text, site);
   return menu(env, chat, site);
 }
 // Holat o'zgarsa, mijozga (bot orqali buyurtma bergan bo'lsa) xabar boradi.

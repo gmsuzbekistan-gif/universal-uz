@@ -48,3 +48,4 @@ input.check{width:auto;margin-right:8px}
 .count{position:absolute;right:6px;bottom:6px;padding:1px 8px;border-radius:999px;background:#000a;color:#fff;font-size:12px}
 .tools{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px}.card .tools button{margin:0;padding:4px 10px}.tools a{text-decoration:none;font-weight:600}
 .card.shared{border:2px solid var(--accent)}
+#aimsg{white-space:pre-line}

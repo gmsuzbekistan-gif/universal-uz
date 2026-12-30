@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, broadcast, sendOrders } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, broadcast, sendOrders, askAI } from "./bot.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
@@ -29,6 +29,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS adpay(id INTEGER PRIMARY KEY, card TEXT, holder TEXT, price INTEGER)",
   "CREATE TABLE IF NOT EXISTS chan(id INTEGER PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS pics(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER, img TEXT)",
+  "CREATE TABLE IF NOT EXISTS ai(id INTEGER PRIMARY KEY, off INTEGER, info TEXT)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
 ];
@@ -136,7 +137,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : route === "POST /api/admin/broadcast" ? 1e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
@@ -147,6 +148,14 @@ async function api(req, env, ctx, url, ip) {
     const r = await broadcast(env, url.origin, { text: msg, img, fileId: String(b.fileId || "").slice(0, 300), after: Number(b.after) || 0, test: !!b.test });
     if (r.error) throw new Bad(r.error);
     return r;
+  } else if (route === "POST /api/admin/ai") {
+    const info = String(b.info || "").trim();
+    if (info.length > 1500) throw new Bad("Ma'lumot 1500 belgidan oshmasin.");
+    await run(env, "INSERT INTO ai(id,off,info) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET off=excluded.off, info=excluded.info", b.on ? 0 : 1, info);
+  } else if (route === "POST /api/admin/aitest") {
+    if (!env.AI) throw new Bad("AI ulanmagan.");
+    try { return { answer: (await askAI(env, text(b.q, 500), url.origin)).answer }; }
+    catch (e) { if (e instanceof Bad) throw e; console.error(e); throw new Bad("AI javob bermadi: " + String(e.message).slice(0, 200)); }
   } else if (route === "POST /api/admin/export") {
     const r = await sendOrders(env);
     if (r.error) throw new Bad(r.error);
