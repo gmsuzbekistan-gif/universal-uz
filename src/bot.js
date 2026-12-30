@@ -75,6 +75,21 @@ export async function broadcast(env, site, { text, img, fileId, after, test }) {
   }
   return out;
 }
+// Buyurtmalar Excel ochadigan CSV fayl bo'lib egasining Telegram'iga boradi.
+export async function sendOrders(env) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return { error: "TELEGRAM_BOT_TOKEN yoki TELEGRAM_CHAT_ID sozlanmagan." };
+  const list = await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 5000");
+  if (!list.length) return { error: "Hozircha buyurtma yo'q." };
+  // =, +, -, @ bilan boshlangan matnni Excel formula deb o'qimasligi uchun oldiga tab qo'yiladi.
+  const cell = v => '"' + String(v ?? "").replace(/^(?=[=+\-@\t\r])/, "\t").replace(/"/g, '""') + '"';
+  const rows = [["№", "Sana", "Ism", "Telefon", "Manzil", "Mahsulotlar", "Jami (so'm)", "Holati"], ...list.map(o => [o.id,
+    new Date(o.created + 5 * 3600e3).toISOString().slice(0, 16).replace("T", " "), o.name, o.phone, o.addr,
+    JSON.parse(o.items).map(i => i.name + " x " + i.k).join(", "), o.total, STAT[o.status || 0]])];
+  const form = new FormData();
+  form.set("chat_id", String(env.TELEGRAM_CHAT_ID).trim()); form.set("caption", "📊 Buyurtmalar: " + list.length + " ta");
+  form.set("document", new Blob(["\ufeff" + rows.map(r => r.map(cell).join(";")).join("\r\n")], { type: "text/csv" }), "buyurtmalar-" + day() + ".csv");
+  return await tg(env, "sendDocument", form) ? { ok: true } : { error: "Telegram yubormadi. TELEGRAM_CHAT_ID to'g'riligini tekshiring." };
+}
 // Kanal manzili: Cloudflare sozlamasi yoki boshqaruv panelidan.
 export async function channelName(env) {
   return env.TELEGRAM_CHANNEL || (await all(env, "SELECT name FROM chan WHERE id=1"))[0]?.name || "";

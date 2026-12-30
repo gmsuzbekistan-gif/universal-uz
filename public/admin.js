@@ -88,6 +88,11 @@ function drawProducts() {
   if (!list.length) $("products").append(empty(q ? "Bunday mahsulot topilmadi." : "Hozircha mahsulot yo'q."));
 }
 $("q").oninput = drawProducts;
+$("export").onclick = async () => {
+  $("export").disabled = true;
+  if (await act(() => send("/api/admin/export", {}), "exmsg")) $("exmsg").textContent = "Fayl Telegram'ingizga yuborildi.";
+  $("export").disabled = false;
+};
 function show(tab) {
   for (const s of document.querySelectorAll("[data-page]")) s.hidden = s.dataset.page !== tab;
   for (const b of $("tabs").children) b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");

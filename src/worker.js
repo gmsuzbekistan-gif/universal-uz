@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, broadcast } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, broadcast, sendOrders } from "./bot.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
@@ -147,6 +147,9 @@ async function api(req, env, ctx, url, ip) {
     const r = await broadcast(env, url.origin, { text: msg, img, fileId: String(b.fileId || "").slice(0, 300), after: Number(b.after) || 0, test: !!b.test });
     if (r.error) throw new Bad(r.error);
     return r;
+  } else if (route === "POST /api/admin/export") {
+    const r = await sendOrders(env);
+    if (r.error) throw new Bad(r.error);
   } else if (route === "POST /api/admin/banner") {
     // Rasm yuborilmasa, avvalgisi qoladi va faqat havola yangilanadi.
     const img = typeof b.img === "string" ? b.img : "", to = link(b.url);
