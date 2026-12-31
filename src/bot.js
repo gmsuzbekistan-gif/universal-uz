@@ -167,7 +167,7 @@ async function menu(env, chat, site) {
   const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "👤 Profil", callback_data: "me" }, { text: "☎️ Aloqa", callback_data: "contact" }]];
   rows.push([{ text: "🎁 Do'stni taklif qilish", callback_data: "invite" }], [{ text: "❓ Qo'llanma", callback_data: "help" }]);
   if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
-  await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang." + (await aiOn(env) ? "\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing." : ""), rows);
+  await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang." + (await aiOn(env) ? "\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing yoki ovozli xabar yuboring." : ""), rows);
 }
 async function categories(env, chat) {
   const list = await all(env, "SELECT cat, COUNT(*) AS n FROM products WHERE approved=1 GROUP BY cat ORDER BY cat");
@@ -314,6 +314,23 @@ async function aiChat(env, chat, question, site) {
   }
 }
 
+// Ovozli xabar matnga aylantiriladi (Workers AI Whisper). Bo'sh matn: eshitib bo'lmadi,
+// null: xabar juda uzun yoki bugungi limit tugagan.
+async function hear(env, voice, from, key, seconds, perDay) {
+  if (voice.duration > seconds || voice.file_size > 2e6) return null;
+  const used = async k => (await all(env, "SELECT n FROM stats WHERE day=? AND k=?", day(), k))[0]?.n || 0;
+  if (await used("voice:" + key) >= perDay || await used("voice") >= 150) return null;
+  await bump(env, "voice:" + key); await bump(env, "voice");
+  try {
+    const api = "https://api.telegram.org/", token = env.TELEGRAM_BOT_TOKEN;
+    const file = (await (await fetch(api + "bot" + token + "/getFile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ file_id: voice.file_id }) })).json()).result;
+    const bytes = new Uint8Array(await (await fetch(api + "file/bot" + token + "/" + file.file_path)).arrayBuffer());
+    let raw = "";
+    for (let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    const out = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(raw), language: from?.language_code === "ru" ? "ru" : "uz" });
+    return String(out?.text || "").trim();
+  } catch (e) { console.error("Ovoz", e.message); return ""; }
+}
 // Guruhda bot hamma gapga aralashmaydi: faqat chaqirilganda, o'ziga javob yozilganda
 // yoki do'konga oid savol berilganda javob beradi. Ro'yxatga olish va shaxsiy bo'limlar yo'q.
 const SHOP_WORDS = /narx|qancha|necha pul|bormi|sotib ol|buyurtma|yetkaz|chegirma|mahsulot|do[ʻʼ'‘’`]?kon|katalog|цена|сколько стоит|заказ/i;
@@ -323,11 +340,18 @@ async function botUsername(env) {
   return botName;
 }
 async function group(env, msg, site) {
-  const chat = msg.chat.id, text = (msg.text || msg.caption || "").trim();
+  const chat = msg.chat.id;
+  let text = (msg.text || msg.caption || "").trim();
   // Kanaldan o'zi tushgan post va boshqa botlar e'tiborsiz; anonim admin esa oddiy odam hisoblanadi.
-  if (!text || msg.is_automatic_forward || (msg.from?.is_bot && msg.sender_chat?.id !== chat)) return;
+  if (msg.is_automatic_forward || (msg.from?.is_bot && msg.sender_chat?.id !== chat) || (!text && !msg.voice)) return;
   const me = (await botUsername(env)).toLowerCase();
   if (!me) return;
+  if (msg.voice) {
+    const to = msg.reply_to_message;
+    if (to && !to.is_automatic_forward && !to.from?.is_bot) return;
+    if (await aiOn(env)) text = await hear(env, msg.voice, msg.from, chat, 30, 30);
+    if (!text) return;
+  }
   const command = /^\/(\w+)(?:@(\w+))?/.exec(text);
   if (command && (command[2] ? command[2].toLowerCase() !== me : !["katalog", "qollanma"].includes(command[1]))) return;
   const to = msg.reply_to_message, mentioned = text.toLowerCase().includes("@" + me), replied = to?.from?.username?.toLowerCase() === me;
@@ -355,6 +379,15 @@ async function group(env, msg, site) {
     } catch (e) { console.error("AI", e.message); }
   }
   if (called) await send("Assalomu alaykum! Mahsulotlar va narxlar do'konimizda. Savolingiz bo'lsa, botga yozing.", rows);
+}
+async function voiceChat(env, chat, voice, from, site) {
+  if (!await aiOn(env)) return menu(env, chat, site);
+  await tg(env, "sendChatAction", { chat_id: chat, action: "typing" });
+  const text = await hear(env, voice, from, chat, 60, 20);
+  if (text === null) return say(env, chat, "Ovozli xabar 1 daqiqadan qisqa bo'lsin (kuniga 20 tagacha). Yoki savolingizni yozib yuboring 🙂");
+  if (!text) return say(env, chat, "Ovozingizni tushunolmadim. Qayta ayting yoki yozib yuboring 🙂");
+  await say(env, chat, "🎤 Eshitganim: " + text.slice(0, 500));
+  return aiChat(env, chat, text, site);
 }
 export async function update(env, u, site) {
   const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
@@ -408,6 +441,7 @@ export async function update(env, u, site) {
     if (o) await tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: orderText(o), reply_markup: { inline_keyboard: [orderButtons(o.id)] } });
     return;
   }
+  if (!cb && msg.voice) return voiceChat(env, chat, msg.voice, from, site);
   if (!cb && msg.text && !msg.text.startsWith("/")) return aiChat(env, chat, msg.text, site);
   return menu(env, chat, site);
 }
