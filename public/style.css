@@ -82,3 +82,4 @@ input.check{width:auto;margin-right:8px}
 .sheet-foot .main{padding:14px;font-size:16px}
 .review{border-bottom:1px solid var(--line);padding-bottom:8px;overflow-wrap:anywhere}.review b{margin-right:8px}.stars{color:#e8a400;letter-spacing:1px}
 .card button.more+.sm{margin-top:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px}.bar .sort{margin:0}#langBtn{font-size:13px;white-space:nowrap}

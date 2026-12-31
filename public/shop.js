@@ -1,9 +1,16 @@
 const $ = id => document.getElementById(id);
+translatePage();
+$("langBtn").textContent = lang === "ru" ? "🌐 O'zbekcha" : "🌐 Русский";
+$("langBtn").onclick = () => {
+  const next = lang === "ru" ? "uz" : "ru", url = new URL(location.href);
+  try { localStorage.setItem("lang", next); } catch {}
+  url.searchParams.set("lang", next); location.replace(url);
+};
 // Do'kon Telegram ichida ochilsa, imzolangan ma'lumot manzilda keladi.
 const tgData = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") || "";
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const btn = (x, f, c) => { const b = el("button", c, x); b.type = "button"; b.onclick = f; return b; };
-const som = n => n.toLocaleString("ru-RU") + " so'm";
+const som = n => n.toLocaleString("ru-RU") + " " + t("so'm");
 const off = p => p.oldprice > p.price ? Math.max(1, Math.round((1 - p.price / p.oldprice) * 100)) : 0;
 const SORT = { cheap: (a, b) => a.price - b.price, dear: (a, b) => b.price - a.price, sale: (a, b) => off(b) - off(a) };
 const SALE = "🔥 Chegirmalar";
@@ -31,21 +38,21 @@ function gallery(p) {
 // Sharhlar oynasi.
 let reviewFor = 0;
 async function reviews(p) {
-  reviewFor = p.id; $("revTitle").textContent = p.name; $("rmsg").textContent = ""; $("revList").replaceChildren(el("p", "sm", "Yuklanmoqda…")); $("revD").showModal();
+  reviewFor = p.id; $("revTitle").textContent = p.name; $("rmsg").textContent = ""; $("revList").replaceChildren(el("p", "sm", t("Yuklanmoqda…"))); $("revD").showModal();
   try {
     const d = await send("/api/reviews?p=" + p.id);
     if (reviewFor !== p.id) return;
     $("revList").replaceChildren(...d.reviews.map(r => { const c = el("div", "review"); c.append(el("b", null, r.name), el("span", "stars", "★".repeat(r.stars) + "☆".repeat(5 - r.stars)), el("div", null, r.text)); return c; }));
-    if (!d.reviews.length) $("revList").append(el("p", "sm", "Hali sharh yo'q. Birinchi bo'lib yozing."));
-  } catch { $("revList").replaceChildren(el("p", "sm", "Sharhlarni yuklab bo'lmadi.")); }
+    if (!d.reviews.length) $("revList").append(el("p", "sm", t("Hali sharh yo'q. Birinchi bo'lib yozing.")));
+  } catch { $("revList").replaceChildren(el("p", "sm", t("Sharhlarni yuklab bo'lmadi."))); }
 }
-const rate = p => btn(p.reviews ? "⭐ " + p.rating + " (" + p.reviews + " sharh)" : "☆ Sharh qoldirish", () => reviews(p), "more");
+const rate = p => btn(p.reviews ? "⭐ " + p.rating + " (" + p.reviews + " " + t("sharh") + ")" : t("☆ Sharh qoldirish"), () => reviews(p), "more");
 function tools(p) {
   const row = el("div", "tools"), on = fav.includes(p.id);
   const heart = btn(on ? "❤️" : "🤍", () => toggleFav(p.id));
-  heart.setAttribute("aria-label", "Sevimlilarga qo'shish"); heart.setAttribute("aria-pressed", on);
+  heart.setAttribute("aria-label", t("Sevimlilarga qo'shish")); heart.setAttribute("aria-pressed", on);
   const link = "https://t.me/share/url?url=" + encodeURIComponent(location.origin + "/?p=" + p.id) + "&text=" + encodeURIComponent(p.name + " — " + som(p.price));
-  row.append(heart, Object.assign(el("a", null, "↗ Ulashish"), { href: link, target: "_blank", rel: "noopener" }));
+  row.append(heart, Object.assign(el("a", null, t("↗ Ulashish")), { href: link, target: "_blank", rel: "noopener" }));
   return row;
 }
 const saveCart = () => { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch {} };
@@ -58,7 +65,7 @@ async function send(url, data) {
 }
 function draw() {
   if (cat === FAV && !products.some(p => fav.includes(p.id))) cat = "Barchasi";
-  $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...(products.some(p => fav.includes(p.id)) ? [FAV] : []), ...cats].map(c => { const b = btn(c, () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
+  $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...(products.some(p => fav.includes(p.id)) ? [FAV] : []), ...cats].map(c => { const b = btn(t(c), () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
   const s = $("q").value.trim().toLowerCase();
   const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : cat === FAV ? fav.includes(p.id) : p.cat === cat)) && p.name.toLowerCase().includes(s));
   if (SORT[$("sort").value]) list.sort(SORT[$("sort").value]);
@@ -69,16 +76,16 @@ function draw() {
     if (p.id === shared) card.classList.add("shared");
     const price = el("div", "price", som(p.price));
     if (off(p)) price.append(" ", el("s", "old", som(p.oldprice)), el("span", "off", "-" + off(p) + "%"));
-    card.append(pic, tools(p), price, el("div", null, p.name), rate(p), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
+    card.append(pic, tools(p), price, el("div", null, p.name), rate(p), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn(t("Buyurtma berish"), () => ask(p), "main") : btn(t("Savatga"), () => change(p.id, 1), "main"));
     return card;
   }));
-  $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";
+  $("msg").textContent = list.length ? "" : t(products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.");
   drawCart();
 }
 function ask(p) { $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
 // Tavsif kartada 2 qator turadi, "Batafsil" bosilganda ochiladi.
 function more(text) {
-  const d = el("div", "sm desc", text), b = btn("Batafsil", () => { b.textContent = d.classList.toggle("open") ? "Yopish" : "Batafsil"; }, "more");
+  const d = el("div", "sm desc", text), b = btn(t("Batafsil"), () => { b.textContent = t(d.classList.toggle("open") ? "Yopish" : "Batafsil"); }, "more");
   return [d, b];
 }
 function change(id, d) { cart[id] = Math.min(100, (cart[id] || 0) + d); if (cart[id] < 1) delete cart[id]; saveCart(); drawCart(); }
@@ -89,8 +96,8 @@ function drawCart() {
     total += k * p.price; count += k;
     const r = el("div", "row"); r.append(el("span", null, p.name + " × " + k), btn("−", () => change(p.id, -1)), btn("+", () => change(p.id, 1))); rows.push(r);
   }
-  rows.push(el("div", "price", count ? "Jami: " + som(total) : "Savat bo'sh"));
-  $("items").replaceChildren(...rows); $("order").hidden = !count; $("cartBtn").textContent = "Savat (" + count + ")";
+  rows.push(el("div", "price", count ? t("Jami: ") + som(total) : t("Savat bo'sh")));
+  $("items").replaceChildren(...rows); $("order").hidden = !count; $("cartBtn").textContent = t("Savat (") + count + ")";
 }
 const shrink = async file => {
   if (!file) return "";
@@ -114,15 +121,15 @@ function showPay(ad) {
   $("places").onchange = fee; $("sell").addEventListener("reset", () => setTimeout(fee)); fee();
   $("payCard").textContent = ad.card.replace(/(\d{4})(?=\d)/g, "$1 ");
   $("payHolder").textContent = ad.holder;
-  $("payCopy").onclick = () => navigator.clipboard.writeText(ad.card).then(() => $("payCopy").textContent = "✅ Nusxalandi").catch(() => {});
+  $("payCopy").onclick = () => navigator.clipboard.writeText(ad.card).then(() => $("payCopy").textContent = t("✅ Nusxalandi")).catch(() => {});
   $("pay").hidden = false; $("total").hidden = false; $("chekBox").hidden = false; $("chek").required = true;
 }
 function submit(form, out, fn) {
   form.onsubmit = async e => {
     e.preventDefault();
-    const b = form.querySelector(".main"); b.disabled = true; $(out).textContent = "Yuborilmoqda...";
+    const b = form.querySelector(".main"); b.disabled = true; $(out).textContent = t("Yuborilmoqda...");
     try { $(out).textContent = await fn(Object.fromEntries(new FormData(form))); form.reset(); }
-    catch (err) { $(out).textContent = err.message || "Yuborilmadi. Qayta urinib ko'ring."; }
+    catch (err) { $(out).textContent = t(err.message || "Yuborilmadi. Qayta urinib ko'ring."); }
     b.disabled = false;
   };
 }
@@ -130,12 +137,12 @@ submit($("order"), "omsg", async d => {
   const items = products.filter(p => cart[p.id]).map(p => ({ id: p.id, k: cart[p.id] }));
   const r = await send("/api/orders", { ...d, items, tg: tgData });
   cart = {}; saveCart(); drawCart();
-  return "Buyurtma №" + r.id + " qabul qilindi. Jami: " + som(r.total);
+  return t("Buyurtma №") + r.id + t(" qabul qilindi. Jami: ") + som(r.total);
 });
 submit($("sell"), "smsg", async d => {
   d.place = picked().join(",");
   d.img = await shrink($("sellImg").files[0]); d.chek = await shrink($("chek").files[0]);
-  await send("/api/requests", d); return "So'rov yuborildi. To'lov tekshirilgach saytda chiqadi.";
+  await send("/api/requests", d); return t("So'rov yuborildi. To'lov tekshirilgach saytda chiqadi.");
 });
 // Tanlangan rasm darrov ko'rinadi.
 for (const id of ["sellImg", "chek"]) {
@@ -144,7 +151,7 @@ for (const id of ["sellImg", "chek"]) {
   input.onchange = show;
   $("sell").addEventListener("reset", () => setTimeout(show));
 }
-submit($("revForm"), "rmsg", async d => { await send("/api/reviews", { ...d, pid: reviewFor }); return "Rahmat! Sharhingiz tekshirilgach chiqadi."; });
+submit($("revForm"), "rmsg", async d => { await send("/api/reviews", { ...d, pid: reviewFor }); return t("Rahmat! Sharhingiz tekshirilgach chiqadi."); });
 $("q").oninput = draw;
 $("sort").onchange = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
@@ -164,5 +171,5 @@ send("/api/products").then(d => { products = d.products; cats = d.cats; showPlac
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));
-  $("cat").append(...cats.map(c => el("option", null, c))); draw(); })
-  .catch(() => $("msg").textContent = "Yuklab bo'lmadi. Sahifani yangilang.");
+  $("cat").append(...cats.map(c => Object.assign(el("option", null, t(c)), { value: c }))); draw(); })
+  .catch(() => $("msg").textContent = t("Yuklab bo'lmadi. Sahifani yangilang."));

@@ -133,7 +133,7 @@ async function api(req, env, ctx, url, ip) {
     const r = await run(env, "INSERT INTO orders(created,name,phone,addr,items,total,tg) VALUES(?,?,?,?,?,?,?)", Date.now(), name, phone, addr, list, total, user);
     const id = r.meta.last_row_id;
     notify(env, ctx, "🔔 " + orderText({ id, name, phone, addr, items: list, total }), { inline_keyboard: [orderButtons(id)] });
-    if (user) ctx.waitUntil(tg(env, "sendMessage", { chat_id: user, text: "Buyurtmangiz №" + id + " qabul qilindi. Jami: " + total + " so'm" }));
+    if (user) ctx.waitUntil(all(env, "SELECT lang FROM users WHERE id=?", user).then(u => tg(env, "sendMessage", { chat_id: user, text: u[0]?.lang === "ru" ? "Ваш заказ №" + id + " принят. Итого: " + total + " сум" : "Buyurtmangiz №" + id + " qabul qilindi. Jami: " + total + " so'm" })));
     return { id, total };
   }
   if (route === "POST /api/requests") {
@@ -271,6 +271,7 @@ export default {
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN must INTEGER DEFAULT 0").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ref INTEGER").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE users ADD COLUMN lang TEXT").run().catch(() => {});
         // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),
