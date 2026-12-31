@@ -33,6 +33,8 @@ async function load() {
   badge("orders", d.orders.filter(o => !o.status).length);
   badge("goods", d.products.filter(p => !p.approved).length);
   drawOrders(); drawProducts();
+  $("postFrom").replaceChildren(...[{ id: 0, name: "Tanlanmagan" }, ...d.products.filter(p => p.approved)].map(p => { const o = el("option", null, p.name); o.value = p.id; return o; }));
+  await loadPosts();
   const wait = d.reviews.filter(r => !r.ok).length;
   badge("goods", d.products.filter(p => !p.approved).length + wait);
   $("revSum").textContent = d.reviews.length ? d.reviews.length + " ta sharh, " + wait + " tasi tasdiq kutmoqda" : "Hozircha sharh yo'q";
@@ -142,40 +144,123 @@ const bannerData = file => {
   if (file.size > 1048576) throw new Error("GIF 1 MB dan oshmasin.");
   return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(file); });
 };
-// Xabar 20 tadan yuboriladi. Internet uzilsa, qayta bosilganda to'xtagan joyidan davom etadi.
-let castState = null, castImg = "";
-const castData = async () => {
-  const f = $("castFile").files[0];
-  return { text: $("castForm").elements.text.value.trim(), img: f ? await shrink(f, 1000) : castImg };
-};
-$("castFile").onchange = () => { castImg = ""; };
-const castBusy = on => { $("castTest").disabled = $("castAll").disabled = on; };
-$("castTest").onclick = async () => {
-  if (!$("castForm").reportValidity()) return;
-  castBusy(true);
-  if (await act(async () => send("/api/admin/broadcast", { ...await castData(), test: true }), "castmsg")) $("castmsg").textContent = "Sinov xabari Telegram'ingizga yuborildi.";
-  castBusy(false);
-};
-async function castRun() {
-  castBusy(true);
-  const ok = await act(async () => {
-    const d = await castData(), key = d.text + d.img;
-    if (castState?.key !== key) castState = { key, after: 0, fileId: "", sent: 0, failed: 0 };
-    for (;;) {
-      $("castmsg").textContent = "Yuborilmoqda… " + castState.sent + " ta. Sahifani yopmang.";
-      const r = await send("/api/admin/broadcast", { ...d, after: castState.after, fileId: castState.fileId });
-      Object.assign(castState, { after: r.after, fileId: r.fileId, sent: castState.sent + r.sent, failed: castState.failed + r.failed });
-      if (r.done) break;
-      if (r.wait) await new Promise(done => setTimeout(done, r.wait * 1000));
-    }
-  }, "castmsg");
-  if (ok) {
-    $("castmsg").textContent = "Tayyor. Yuborildi: " + castState.sent + (castState.failed ? ", yetib bormadi: " + castState.failed + " (botni bloklaganlar bo'lishi mumkin)" : "") + ".";
-    castState = null; castImg = ""; $("castForm").reset();
-  } else $("castmsg").textContent += " \"Hammaga yuborish\"ni qayta bossangiz, davom etadi.";
-  castBusy(false);
+// Post bo'limi. Obunachilarga 20 tadan yuboriladi; sahifa yopilsa, server davom ettiradi.
+let postId = 0, postImg = "", posts = [], pfilter = 0;
+const PSTAT = { draft: ["Qoralama", "t0"], wait: ["Rejalashtirilgan", "t1"], send: ["Yuborilmoqda", "t1"], done: ["Joylangan", "t2"] };
+const pf = () => $("postForm").elements;
+function preview() {
+  const f = pf(), text = f.text.value, max = postImg ? 1000 : 3500;
+  $("postCount").textContent = text.length + " / " + max;
+  $("prevText").textContent = text || "Post matni shu yerda ko'rinadi.";
+  $("prevImg").hidden = !postImg; $("postNoImg").hidden = !postImg;
+  if (postImg) $("prevImg").src = postImg;
+  $("prevBtn").hidden = !(f.btn.value && f.url.value); $("prevBtn").textContent = f.btn.value;
 }
-$("castForm").onsubmit = e => { e.preventDefault(); if (confirm("Xabar BARCHA bot foydalanuvchilariga yuborilsinmi?")) castRun(); };
+function fillPost(p, id) {
+  $("postForm").reset();
+  postId = id; postImg = p?.img || "";
+  if (p) {
+    for (const k of ["text", "btn", "url"]) pf()[k].value = p[k] || "";
+    pf().toch.checked = !!p.toch; pf().tobot.checked = !!p.tobot;
+    if (p.status === "wait") $("postAt").value = new Date(p.at - new Date(p.at).getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+  }
+  $("postHead").textContent = id ? "Post №" + id + " ni tahrirlash" : "Yangi post";
+  $("postmsg").textContent = "";
+  preview();
+}
+const formData = () => ({ ...Object.fromEntries(new FormData($("postForm"))), img: postImg, id: postId });
+const postBusy = on => { for (const b of $("postForm").querySelectorAll("button")) b.disabled = on; };
+async function loadPosts() {
+  posts = (await send("/api/admin/posts")).posts;
+  drawPosts();
+}
+async function postRun(id) {
+  for (;;) {
+    const r = await send("/api/admin/post/run", { id });
+    if (r.done) return r;
+    $("postmsg").textContent = "Yuborilmoqda… " + r.sent + " ta.";
+    if (r.wait) await new Promise(done => setTimeout(done, r.wait * 1000));
+  }
+}
+const report = r => r.status === "draft" ? r.err : ["Joylandi.", r.tobot ? "Botda yuborildi: " + r.sent + (r.failed ? ", yetib bormadi: " + r.failed : "") + "." : "", r.err || ""].filter(Boolean).join(" ");
+async function submitPost(mode, ask) {
+  if (!$("postForm").reportValidity()) return;
+  const d = { ...formData(), mode };
+  if (mode === "later") {
+    if (!$("postAt").value) { $("postmsg").textContent = "Avval vaqtni tanlang."; return; }
+    d.at = new Date($("postAt").value).getTime();
+  }
+  if (ask && !confirm(ask)) return;
+  postBusy(true);
+  let note = "";
+  const ok = await act(async () => {
+    const { id } = await send("/api/admin/post", d);
+    postId = id;
+    if (mode === "now") note = report(await postRun(id));
+    else note = mode === "later" ? "Rejalashtirildi. Vaqti kelganda o'zi joylanadi." : "Qoralama saqlandi.";
+  }, "postmsg");
+  const error = $("postmsg").textContent;
+  if (ok) fillPost(null, 0);
+  await act(loadPosts);
+  $("postmsg").textContent = ok ? note : error;
+  postBusy(false);
+}
+function drawPosts() {
+  const tabs = [["Hammasi"], ["Rejalashtirilgan", "wait", "send"], ["Qoralama", "draft"], ["Joylangan", "done"]];
+  $("pfilter").replaceChildren(...tabs.map(([name], i) => {
+    const b = btn(name, () => { pfilter = i; drawPosts(); });
+    b.setAttribute("aria-pressed", pfilter === i);
+    return b;
+  }));
+  const list = posts.filter(p => !pfilter || tabs[pfilter].slice(1).includes(p.status));
+  const edit = (p, copy) => act(async () => {
+    const full = (await send("/api/admin/post?id=" + p.id)).post;
+    fillPost(copy ? { ...full, status: "draft" } : full, copy ? 0 : p.id);
+    scrollTo(0, 0);
+  }, "postmsg");
+  const remove = (p, channel) => confirm(channel ? "Post kanaldan ham o'chirilsinmi?" : "Post ro'yxatdan o'chirilsinmi?") && act(async () => { await send("/api/admin/post/delete", { id: p.id, channel }); await loadPosts(); }, "postmsg");
+  $("posts").replaceChildren(...list.map(p => {
+    const c = el("article", "item"), head = el("div", "row"), foot = el("div", "actions many"), [name, tone] = PSTAT[p.status];
+    head.append(el("b", null, "№" + p.id + (p.hasimg ? " · 🖼" : "")), el("span", "tag " + tone, name));
+    const where = [p.toch ? "Kanal" : "", p.tobot ? "Bot" : ""].filter(Boolean).join(" + ") || "Joy tanlanmagan";
+    c.append(head, el("div", "clip", p.text), el("div", "sm", where + " · " + new Date(p.at).toLocaleString("ru-RU") + (p.tobot && p.sent ? " · " + p.sent + " kishiga yetdi" : "")));
+    if (p.err) c.append(el("div", "sm", "⚠️ " + p.err));
+    if (p.status === "draft" || p.status === "wait") foot.append(btn("Tahrirlash", () => edit(p), "main"));
+    if (p.status === "send") foot.append(btn("Davom ettirish", () => act(async () => { const note = report(await postRun(p.id)); await loadPosts(); $("msg").textContent = note; }, "postmsg"), "main"));
+    foot.append(btn("Nusxa olish", () => edit(p, true)), btn("O'chirish", () => remove(p, false), "danger"));
+    if (p.msg > 0) foot.append(btn("Kanaldan o'chirish", () => remove(p, true), "danger"));
+    c.append(foot);
+    return c;
+  }));
+  if (!list.length) $("posts").append(empty("Bu yerda post yo'q."));
+  badge("post", posts.filter(p => p.status === "wait" || p.status === "send").length);
+}
+$("postForm").oninput = e => { if (e.target.id !== "postFile" && e.target.id !== "postFrom") preview(); };
+$("postFile").onchange = () => act(async () => { const f = $("postFile").files[0]; if (f) { postImg = await shrink(f, 1000); preview(); } }, "postmsg");
+$("postNoImg").onclick = () => { postImg = ""; $("postFile").value = ""; preview(); };
+$("postFrom").onchange = () => {
+  const p = data.products.find(x => x.id === Number($("postFrom").value));
+  if (!p) return;
+  pf().text.value = [p.name, som(p.price) + (p.oldprice > p.price ? " (eski narx: " + som(p.oldprice) + ")" : ""), p.descr || ""].filter(Boolean).join("\n\n");
+  pf().btn.value = "🛒 Buyurtma berish"; pf().url.value = p.url || location.origin + "/?p=" + p.id;
+  postImg = p.img || ""; $("postFile").value = ""; preview();
+};
+$("postForm").onsubmit = e => { e.preventDefault(); submitPost("now", "Post hozir joylansinmi?"); };
+$("postLater").onclick = () => submitPost("later");
+$("postDraft").onclick = () => submitPost("draft");
+$("postTest").onclick = async () => {
+  if (!$("postForm").reportValidity()) return;
+  postBusy(true);
+  if (await act(() => send("/api/admin/post/test", formData()), "postmsg")) $("postmsg").textContent = "Sinov posti Telegram'ingizga yuborildi.";
+  postBusy(false);
+};
+$("postCopy").onclick = async () => {
+  const text = [pf().text.value, pf().url.value].filter(Boolean).join("\n\n");
+  try { await navigator.clipboard.writeText(text); $("postmsg").textContent = "Nusxalandi. Instagram yoki YouTube'ga qo'ying."; }
+  catch { pf().text.select(); $("postmsg").textContent = "Matn belgilandi, qo'lda nusxalang."; }
+};
+$("postNew").onclick = () => fillPost(null, 0);
+preview();
 const saveBanner = async data => {
   if (await act(async () => { await send("/api/admin/banner", await data()); $("bannerFile").value = ""; await load(); }, "banmsg")) $("banmsg").textContent = "Saqlandi.";
 };
@@ -210,9 +295,8 @@ $("form").onsubmit = async e => {
   if (!ok) return;
   $("formD").close(); act(load);
   if (!tell) return;
-  // Yangi mahsulot haqida xabar "Xabar" bo'limi orqali yuboriladi.
-  castImg = d.img; $("castFile").value = "";
-  $("castForm").elements.text.value = ["🆕 " + (d.name || "").trim(), som(Number(d.price)), d.descr ? d.descr.slice(0, 300) : "", location.origin + "/?p=" + saved.id].filter(Boolean).join("\n");
-  show("cast");
-  if (confirm("Mahsulot haqida BARCHA obunachilarga xabar yuborilsinmi?")) castRun();
+  // Yangi mahsulot haqida post "Post" bo'limida tayyorlanadi.
+  fillPost({ img: d.img, text: ["🆕 " + (d.name || "").trim(), som(Number(d.price)), d.descr ? d.descr.slice(0, 300) : ""].filter(Boolean).join("\n"), btn: "Ko'rish", url: location.origin + "/?p=" + saved.id, tobot: 1 }, 0);
+  show("post");
+  submitPost("now", "Mahsulot haqida BARCHA obunachilarga xabar yuborilsinmi?");
 };

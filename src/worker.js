@@ -1,5 +1,6 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, broadcast, sendOrders, askAI } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI } from "./bot.js";
+import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
@@ -34,6 +35,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER, name TEXT, stars INTEGER, text TEXT, ok INTEGER DEFAULT 0, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
+  POSTS_SCHEMA,
 ];
 let ready = false;
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
@@ -154,16 +156,20 @@ async function api(req, env, ctx, url, ip) {
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
   if (route === "GET /api/admin/data") return { ...await stats(env), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
-  const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : route === "POST /api/admin/broadcast" ? 1e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
+  if (route === "GET /api/admin/posts") return { posts: await listPosts(env) };
+  if (route === "GET /api/admin/post") return { post: await getPost(env, Number(url.searchParams.get("id")) || 0) };
+  const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : url.pathname.startsWith("/api/admin/post") ? 1.5e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
   if (route === "POST /api/admin/bot") {
     if (!env.TELEGRAM_BOT_TOKEN) throw new Bad("Avval Cloudflare'da TELEGRAM_BOT_TOKEN qo'shing.");
     if (!await setup(env, url.origin)) throw new Bad("Telegram rad etdi. Tokenni tekshiring.");
-  } else if (route === "POST /api/admin/broadcast") {
-    const msg = text(b.text, 1000), img = typeof b.img === "string" ? b.img : "";
-    if (img && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,900000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
-    const r = await broadcast(env, url.origin, { text: msg, img, fileId: String(b.fileId || "").slice(0, 300), after: Number(b.after) || 0, test: !!b.test });
-    if (r.error) throw new Bad(r.error);
-    return r;
+  } else if (route === "POST /api/admin/post") {
+    return { ok: true, id: await savePost(env, b, url.origin) };
+  } else if (route === "POST /api/admin/post/test") {
+    await testPost(env, b);
+  } else if (route === "POST /api/admin/post/run") {
+    return stepPost(env, Number(b.id) || 0);
+  } else if (route === "POST /api/admin/post/delete") {
+    await deletePost(env, Number(b.id) || 0, !!b.channel);
   } else if (route === "POST /api/admin/ai") {
     const info = String(b.info || "").trim();
     if (info.length > 1500) throw new Bad("Ma'lumot 1500 belgidan oshmasin.");
@@ -244,6 +250,9 @@ async function api(req, env, ctx, url, ip) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(duePosts(env).catch(e => console.error(e)));
+  },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
@@ -282,8 +291,9 @@ export default {
       const out = await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local");
       return out instanceof Response ? out : reply(200, out);
     } catch (e) {
-      if (!(e instanceof Bad)) console.error(e);
-      return reply(e instanceof Bad ? e.code : 500, { error: e instanceof Bad ? e.message : "Serverda xatolik." });
+      const known = e instanceof Bad || e instanceof PostError;
+      if (!known) console.error(e);
+      return reply(e instanceof Bad ? e.code : known ? 400 : 500, { error: known ? e.message : "Serverda xatolik." });
     }
   },
 };

@@ -48,13 +48,13 @@ export async function adOffer(env, p) {
 }
 // Obunachilarga xabar. Bepul tarifda bitta so'rovda tashqi chaqiruvlar soni cheklangan,
 // shuning uchun panel 20 tadan bo'lib yuboradi: after = oxirgi ishlangan foydalanuvchi ID si.
-export async function broadcast(env, site, { text, img, fileId, after, test }) {
+export async function broadcast(env, site, { text, img, fileId, after, test, button }) {
   if (!env.TELEGRAM_BOT_TOKEN) return { error: "TELEGRAM_BOT_TOKEN sozlanmagan." };
   const owner = String(env.TELEGRAM_CHAT_ID || "").trim();
   if (test && !owner) return { error: "TELEGRAM_CHAT_ID sozlanmagan." };
   const list = test ? [{ id: owner }] : await all(env, "SELECT id FROM users WHERE id>? ORDER BY id LIMIT 20", after);
   const out = { sent: 0, failed: 0, after, fileId, wait: 0, done: test || list.length < 20 };
-  const markup = { inline_keyboard: [[shopButton(site)]] };
+  const markup = { inline_keyboard: [...(button ? [[button]] : []), [shopButton(site)]] };
   for (const u of list) {
     let method = "sendMessage", payload = { chat_id: u.id, text, reply_markup: markup }, headers = { "content-type": "application/json" };
     if (out.fileId) { method = "sendPhoto"; payload = { chat_id: u.id, photo: out.fileId, caption: text, reply_markup: markup }; }

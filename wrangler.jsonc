@@ -6,5 +6,7 @@
   "assets": { "directory": "public", "binding": "ASSETS" },
   "d1_databases": [{ "binding": "DB", "database_name": "universal-uz" }],
   // Botdagi AI yordamchi uchun.
-  "ai": { "binding": "AI" }
+  "ai": { "binding": "AI" },
+  // Rejalashtirilgan postlar uchun: har daqiqada tekshiriladi.
+  "triggers": { "crons": ["* * * * *"] }
 }
