@@ -127,7 +127,7 @@ for (const b of document.querySelectorAll("[data-add]")) b.onclick = () => open(
 show("home");
 function open(p) {
   editing = p; $("form").reset(); $("fmsg").textContent = "";
-  if (p) for (const k of ["name", "price", "oldprice", "cat", "seller", "url", "descr"]) $("form").elements[k].value = p[k] || "";
+  if (p) for (const k of ["name", "price", "oldprice", "cat", "seller", "url", "descr", "name_ru", "descr_ru"]) $("form").elements[k].value = p[k] || "";
   $("clearBox").hidden = !p?.pics?.length;
   $("picCount").textContent = p?.pics?.length || 0;
   $("formD").showModal();
@@ -278,6 +278,17 @@ $("bot").onclick = async () => { if (await act(() => send("/api/admin/bot", {}),
 $("refresh").onclick = () => act(load);
 $("add").onclick = () => open(null);
 $("close").onclick = () => $("formD").close();
+$("translate").onclick = async () => {
+  const f = $("form").elements;
+  if (!f.name.value.trim()) { $("fmsg").textContent = "Avval mahsulot nomini yozing."; return; }
+  $("translate").disabled = true; $("fmsg").textContent = "Tarjima qilinmoqda…";
+  let r;
+  if (await act(async () => { r = await send("/api/admin/translate", { name: f.name.value, descr: f.descr.value }); }, "fmsg")) {
+    f.name_ru.value = r.name_ru; f.descr_ru.value = r.descr_ru;
+    $("fmsg").textContent = "Tarjimani tekshirib, Saqlash tugmasini bosing.";
+  }
+  $("translate").disabled = false;
+};
 $("form").onsubmit = async e => {
   e.preventDefault();
   let saved, d;

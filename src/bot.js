@@ -9,6 +9,8 @@ const pick = l => (uz, ru) => l === "ru" ? ru : uz;
 const STAT_RU = ["Новый", "Отправлен", "Завершён", "Отменён"];
 const CAT_RU = { "Elektronika": "Электроника", "Kiyim": "Одежда", "Uy-ro'zg'or": "Дом и быт", "Oziq-ovqat": "Продукты", "Go'zallik": "Красота", "Bolalar uchun": "Для детей", "Qurilish": "Стройка", "Avto": "Авто", "Sport": "Спорт", "Kitoblar": "Книги", "Boshqa": "Другое" };
 const catName = (c, l) => l === "ru" ? CAT_RU[c] || c : c;
+// Ruscha matn kiritilgan bo'lsa, rus tilida o'sha ko'rsatiladi.
+const local = (p, l) => l === "ru" ? { ...p, name: p.name_ru || p.name, descr: p.descr_ru || p.descr } : p;
 // Tanlanmagan bo'lsa, Telegram tilidan aniqlanadi.
 async function langOf(env, id, from) {
   const saved = (await all(env, "SELECT lang FROM users WHERE id=?", id))[0]?.lang;
@@ -191,7 +193,7 @@ async function categories(env, chat, l) {
 }
 async function category(env, chat, cat, page, l) {
   const t = pick(l);
-  const list = await all(env, "SELECT id,name,price,oldprice FROM products WHERE approved=1 AND cat=? ORDER BY id DESC LIMIT 9 OFFSET ?", cat, page * 8);
+  const list = (await all(env, "SELECT id,name,name_ru,price,oldprice FROM products WHERE approved=1 AND cat=? ORDER BY id DESC LIMIT 9 OFFSET ?", cat, page * 8)).map(p => local(p, l));
   const rows = list.slice(0, 8).map(p => [{ text: (off(p) ? "🔥 -" + off(p) + "% " : "") + p.name + " · " + som(p.price, l), callback_data: "p:" + p.id }]);
   const nav = [];
   if (page) nav.push({ text: t("← Oldingi", "← Назад"), callback_data: "c:" + cat + ":" + (page - 1) });
@@ -202,7 +204,7 @@ async function category(env, chat, cat, page, l) {
 }
 async function product(env, chat, id, site, l) {
   const t = pick(l);
-  const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0];
+  const row = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0], p = row && local(row, l);
   if (!p) return say(env, chat, t("Bu mahsulot endi mavjud emas.", "Этого товара больше нет."));
   const text = p.name + "\n" + cost(p, l) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
   const markup = { inline_keyboard: [[p.url ? { text: t("🛒 Buyurtma berish", "🛒 Заказать"), callback_data: "o:" + p.id } : shopButton(site, l)], [shareButton(site, p, l)]] };
@@ -212,7 +214,7 @@ async function product(env, chat, id, site, l) {
 // Havolaga o'tishdan oldin xaridor tasdiqlaydi yoki bekor qiladi.
 async function confirmOrder(env, chat, id, l) {
   const t = pick(l);
-  const p = (await all(env, "SELECT name,price,url FROM products WHERE id=? AND approved=1", id))[0];
+  const row = (await all(env, "SELECT name,name_ru,price,url FROM products WHERE id=? AND approved=1", id))[0], p = row && local(row, l);
   if (!p?.url) return say(env, chat, t("Bu mahsulot endi mavjud emas.", "Этого товара больше нет."));
   await say(env, chat, t("Buyurtmani tasdiqlaysizmi?", "Подтверждаете заказ?") + "\n\n" + p.name + "\n" + som(p.price, l), [[{ text: t("✅ Tasdiqlash", "✅ Подтвердить"), url: p.url }], [{ text: t("❌ Bekor qilish", "❌ Отменить"), callback_data: "x" }]]);
 }
@@ -290,8 +292,18 @@ async function needsSub(env, user) {
 
 // AI yordamchi (Cloudflare Workers AI). Faqat javob beradi: buyurtmani mijoz tugma orqali o'zi beradi.
 const AI_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+// Mahsulot nomi va tavsifini rus tiliga o'giradi (egasi saqlashdan oldin tekshiradi).
+export async function toRussian(env, name, descr) {
+  const out = await env.AI.run(AI_MODEL, { messages: [
+    { role: "system", content: "Переведи название и описание товара с узбекского на русский для интернет-магазина. Ничего не добавляй от себя, цифры и эмодзи сохрани. Ответь строго так: первая строка — название, вторая строка — ---, дальше описание (если его нет, оставь пустым). Без Markdown." },
+    { role: "user", content: name + "\n---\n" + descr }], max_completion_tokens: 800, chat_template_kwargs: { enable_thinking: false } });
+  const answer = String(out?.choices?.[0]?.message?.content || out?.response || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/\*\*/g, "").trim();
+  const [first, ...rest] = answer.split(/\n\s*---\s*(?:\n|$)/);
+  if (!first?.trim()) throw new Error("AI bo'sh javob qaytardi");
+  return { name_ru: first.trim().slice(0, 80), descr_ru: descr ? rest.join("\n").trim().slice(0, 500) : "" };
+}
 export async function askAI(env, question, site, history = []) {
-  const list = await all(env, "SELECT id,name,price,oldprice,cat,descr FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
+  const list = await all(env, "SELECT id,name,name_ru,price,oldprice,cat,descr FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
   const phone = (await all(env, "SELECT v FROM settings WHERE k='phone'"))[0]?.v;
   const info = (await all(env, "SELECT info FROM ai WHERE id=1"))[0]?.info;
   const system = ["Sen UNIVERSAL.UZ internet do'konining do'stona yordamchisisan. Jonli odamdek erkin, samimiy va tabiiy suhbatlash.",
@@ -300,7 +312,7 @@ export async function askAI(env, question, site, history = []) {
     "Buyurtmani o'zing qabul qilma: mijozga javob ostidagi mahsulot tugmasini yoki do'kon tugmasini bosishni ayt. Parol, karta raqami yoki SMS kod so'rama.",
     "Boshqa mavzularda (maslahat, tabrik matni, retsept, tarjima, umumiy savol) ham bemalol yordam ber. Aniq bilmaganingni bilmayman deb ayt, yangiliklar va bugungi narx-kurslarni bilmaysan. Tibbiy, huquqiy, moliyaviy masalada umumiy ma'lumot berib, mutaxassisga yo'naltir. Xavfli yoki nomaqbul so'rovlarni muloyim rad et. Har javobda reklama qilma.",
     phone ? "Operator telefoni: " + phone : "", info ? "Do'kon haqida: " + info : "", "Do'kon manzili: " + site,
-    "Mahsulotlar:", ...list.map(p => "- " + p.name + " | " + cost(p) + " | " + p.cat + (p.descr ? " | " + p.descr.slice(0, 160).replace(/\s+/g, " ") : "")),
+    "Mahsulotlar:", ...list.map(p => "- " + p.name + (p.name_ru ? " (" + p.name_ru + ")" : "") + " | " + cost(p) + " | " + p.cat + (p.descr ? " | " + p.descr.slice(0, 160).replace(/\s+/g, " ") : "")),
     list.length ? "" : "Hozircha mahsulot yo'q."].filter(Boolean).join("\n");
   const out = await env.AI.run(AI_MODEL, { messages: [{ role: "system", content: system }, ...history, { role: "user", content: question.slice(0, 1000) }],
     max_completion_tokens: 800, chat_template_kwargs: { enable_thinking: false } });
@@ -308,8 +320,9 @@ export async function askAI(env, question, site, history = []) {
   if (!answer) throw new Error("AI bo'sh javob qaytardi");
   // Javobda yoki savolda tilga olingan mahsulotlar tugma bo'lib chiqadi.
   const low = answer.toLowerCase(), words = question.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(w => w.length > 3);
-  let found = list.filter(p => low.includes(p.name.toLowerCase()));
-  if (!found.length) found = list.filter(p => words.some(w => p.name.toLowerCase().includes(w)));
+  const titles = p => [p.name, p.name_ru].filter(Boolean).map(n => n.toLowerCase());
+  let found = list.filter(p => titles(p).some(n => low.includes(n)));
+  if (!found.length) found = list.filter(p => words.some(w => titles(p).some(n => n.includes(w))));
   return { answer: answer.slice(0, 3000), found: found.slice(0, 3) };
 }
 const aiOn = async env => !!env.AI && !(await all(env, "SELECT off FROM ai WHERE id=1"))[0]?.off;
@@ -325,7 +338,7 @@ async function aiChat(env, chat, question, site, l) {
     // Suhbat davomi tushunarli bo'lishi uchun oxirgi 8 ta xabar eslab qolinadi (1 sutkagacha).
     const history = (await all(env, "SELECT role,text AS content FROM talk WHERE chat=? AND t>? ORDER BY id DESC LIMIT 8", chat, Date.now() - 86400e3)).reverse();
     const { answer, found } = await askAI(env, question, site, history);
-    const rows = found.map(p => [{ text: "🛒 " + p.name + " · " + som(p.price, l), callback_data: "p:" + p.id }]);
+    const rows = found.map(p => [{ text: "🛒 " + local(p, l).name + " · " + som(p.price, l), callback_data: "p:" + p.id }]);
     if (rows.length || /do'kon|buyurtma|katalog|operator|магазин|заказ|каталог|оператор/i.test(answer)) rows.push([shopButton(site, l), { text: t("☎️ Operator", "☎️ Оператор"), callback_data: "contact" }]);
     await say(env, chat, answer, rows.length ? rows : undefined);
     await run(env, "DELETE FROM talk WHERE t<? OR (chat=? AND id NOT IN (SELECT id FROM talk WHERE chat=? ORDER BY id DESC LIMIT 8))", Date.now() - 86400e3, chat, chat);
@@ -385,8 +398,8 @@ async function group(env, msg, site) {
   const question = text.replace(new RegExp("@" + me, "ig"), "").replace(/^\/\w+/, "").trim();
   if (!called) {
     const words = question.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(w => w.length > 3);
-    const names = await all(env, "SELECT name FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
-    if (!SHOP_WORDS.test(question) && !names.some(p => words.some(w => p.name.toLowerCase().split(/\s+/).includes(w)))) return;
+    const names = await all(env, "SELECT name,name_ru FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
+    if (!SHOP_WORDS.test(question) && !names.some(p => words.some(w => (p.name + " " + (p.name_ru || "")).toLowerCase().split(/\s+/).includes(w)))) return;
   }
   if (question) l = /[а-яё]/i.test(question) && !/[ўқғҳ]/i.test(question) ? "ru" : "uz";
   const t = pick(l);
@@ -400,7 +413,7 @@ async function group(env, msg, site) {
     try {
       const history = replied && to.text ? [{ role: "assistant", content: to.text.slice(0, 1000) }] : [];
       const { answer, found } = await askAI(env, question, site, history);
-      return send(answer, [...found.map(p => [{ text: "🛒 " + p.name + " · " + som(p.price, l), url: site + "/?p=" + p.id }]), ...rows]);
+      return send(answer, [...found.map(p => [{ text: "🛒 " + local(p, l).name + " · " + som(p.price, l), url: site + "/?p=" + p.id }]), ...rows]);
     } catch (e) { console.error("AI", e.message); }
   }
   if (called) await send(t("Assalomu alaykum! Mahsulotlar va narxlar do'konimizda. Savolingiz bo'lsa, botga yozing.", "Здравствуйте! Товары и цены — в нашем магазине. Если есть вопросы, напишите боту."), rows);

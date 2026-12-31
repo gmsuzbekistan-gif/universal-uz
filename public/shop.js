@@ -67,7 +67,7 @@ function draw() {
   if (cat === FAV && !products.some(p => fav.includes(p.id))) cat = "Barchasi";
   $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...(products.some(p => fav.includes(p.id)) ? [FAV] : []), ...cats].map(c => { const b = btn(t(c), () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
   const s = $("q").value.trim().toLowerCase();
-  const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : cat === FAV ? fav.includes(p.id) : p.cat === cat)) && p.name.toLowerCase().includes(s));
+  const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : cat === FAV ? fav.includes(p.id) : p.cat === cat)) && (p.name + " " + (p.uz || p.name_ru || "")).toLowerCase().includes(s));
   if (SORT[$("sort").value]) list.sort(SORT[$("sort").value]);
   list.sort((a, b) => (b.id === shared) - (a.id === shared));
   $("grid").replaceChildren(...list.map(p => {
@@ -167,7 +167,7 @@ send("/api/banner").then(d => {
   $("banner").hidden = false;
   document.querySelector(".hero").hidden = true; // banner bor bo'lsa, sarlavha takrorlanmaydi
 }).catch(() => {});
-send("/api/products").then(d => { products = d.products; cats = d.cats; showPlaces(d); showPay(d.ad);
+send("/api/products").then(d => { products = lang === "ru" ? d.products.map(p => ({ ...p, name: p.name_ru || p.name, descr: p.descr_ru || p.descr, uz: p.name })) : d.products; cats = d.cats; showPlaces(d); showPay(d.ad);
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));

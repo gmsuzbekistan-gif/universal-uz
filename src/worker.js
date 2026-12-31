@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian } from "./bot.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -115,7 +115,7 @@ async function api(req, env, ctx, url, ip) {
     return { ok: true };
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, await all(env, "SELECT id,name,price,oldprice,cat,seller,img,url,descr FROM products WHERE approved=1 ORDER BY id DESC")) };
+  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, await all(env, "SELECT id,name,price,oldprice,cat,seller,img,url,descr,name_ru,descr_ru FROM products WHERE approved=1 ORDER BY id DESC")) };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -178,6 +178,10 @@ async function api(req, env, ctx, url, ip) {
     if (!env.AI) throw new Bad("AI ulanmagan.");
     try { return { answer: (await askAI(env, text(b.q, 500), url.origin)).answer }; }
     catch (e) { if (e instanceof Bad) throw e; console.error(e); throw new Bad("AI javob bermadi: " + String(e.message).slice(0, 200)); }
+  } else if (route === "POST /api/admin/translate") {
+    if (!env.AI) throw new Bad("AI ulanmagan.");
+    try { return await toRussian(env, text(b.name, 80), String(b.descr || "").trim().slice(0, 500)); }
+    catch (e) { console.error(e); throw new Bad("Tarjima bo'lmadi: " + String(e.message).slice(0, 200)); }
   } else if (route === "POST /api/admin/review") {
     if (b.remove) await run(env, "DELETE FROM reviews WHERE id=?", Number(b.id) || 0);
     else await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(b.id) || 0);
@@ -225,6 +229,8 @@ async function api(req, env, ctx, url, ip) {
     if (was !== null && (!Number.isSafeInteger(was) || was <= f[1] || was > 1e10)) throw new Bad("Eski narx yangi narxdan katta bo'lishi kerak.");
     const more = Array.isArray(b.more) ? b.more : [];
     if (more.length > 4 || more.some(v => typeof v !== "string" || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(v))) throw new Bad("Qo'shimcha rasm 4 tadan oshmasin.");
+    const nameRu = String(b.name_ru || "").trim(), descrRu = String(b.descr_ru || "").trim();
+    if (nameRu.length > 80 || descrRu.length > 500) throw new Bad("Ruscha nom 80, tavsif 500 belgidan oshmasin.");
     b.fresh = false;
     const old = b.id ? (await all(env, "SELECT approved FROM products WHERE id=?", Number(b.id)))[0]?.approved : undefined;
     if (b.id) {
@@ -233,6 +239,7 @@ async function api(req, env, ctx, url, ip) {
       if (old === 0 && (await publishAd(env, Number(b.id), url.origin))?.failed) throw new Bad("Kanalga chiqmadi. Bot kanalda admin ekanini tekshiring.");
     }
     else b.id = (await run(env, "INSERT INTO products(name,price,cat,seller,img,url,descr,oldprice,approved) VALUES(?,?,?,?,?,?,?,?,1)", ...f, was)).meta.last_row_id, b.fresh = true;
+    await run(env, "UPDATE products SET name_ru=?, descr_ru=? WHERE id=?", nameRu, descrRu, Number(b.id));
     // Yangi rasmlar tanlansa, eskilarining o'rniga yoziladi.
     if (more.length || b.clearPics) await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id));
     for (const img of more) await run(env, "INSERT INTO pics(pid,img) VALUES(?,?)", Number(b.id), img);
@@ -272,6 +279,8 @@ export default {
         await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ref INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN lang TEXT").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN name_ru TEXT DEFAULT ''").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN descr_ru TEXT DEFAULT ''").run().catch(() => {});
         // Har biri faqat bir marta qo'shiladi: admin o'chirsa, qaytib chiqmaydi.
         for (const [k, p] of Object.entries(SEED)) await env.DB.batch([
           env.DB.prepare("INSERT INTO products(name,price,cat,seller,img,url,descr,approved) SELECT ?,?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k=?) AND NOT EXISTS(SELECT 1 FROM products WHERE url=?)").bind(...p, k, p[5]),
@@ -286,6 +295,11 @@ export default {
           // AI yordamchi uchun boshlang'ich ma'lumot (egasi yozmagan bo'lsa).
           env.DB.prepare("INSERT INTO ai(id,off,info) SELECT 1,0,? WHERE NOT EXISTS(SELECT 1 FROM seeds WHERE k='ai-1') ON CONFLICT(id) DO UPDATE SET info=excluded.info WHERE COALESCE(ai.info,'')=''").bind("UNIVERSAL.UZ har xil turdagi mahsulotlar marketpleysi. Yetkazib berish mavjud; narxi va muddati mahsulot tavsifida ko'rsatilgan bo'lsa shuni ayt, bo'lmasa operatordan aniqlashni maslahat ber. To'lov tartibi va kafolat bo'yicha ham operatorga yo'naltir. Buyurtma berish uchun mijoz mahsulot tugmasini bosadi yoki do'konni ochadi."),
           env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('ai-1')"),
+        ]);
+        // Boshlang'ich mahsulotning ruscha matni (bir marta; egasi yozgan bo'lsa tegilmaydi).
+        await env.DB.batch([
+          env.DB.prepare("UPDATE products SET name_ru=?, descr_ru=? WHERE url=? AND COALESCE(name_ru,'')='' AND NOT EXISTS(SELECT 1 FROM seeds WHERE k='ru-1')").bind("Вафельница", "Вкусные вафли теперь у вас дома! 🧇\n✅ Легко чистится\n✅ Антипригарное покрытие\n✅ Быстро нагревается\nДиаметр 10 см, компактная. Доставка: 30 000 сум.", "https://100k.uz/oqim/810320"),
+          env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('ru-1')"),
         ]);
         ready = true;
       }
