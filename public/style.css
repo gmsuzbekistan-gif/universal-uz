@@ -79,3 +79,5 @@ input.check{width:auto;margin-right:8px}
 .sheet-foot p{margin:0;text-align:center;font-weight:600}.sheet-foot p:empty{display:none}
 .total{display:flex;justify-content:space-between;align-items:baseline}.total b{font-size:20px;font-variant-numeric:tabular-nums}
 .sheet-foot .main{padding:14px;font-size:16px}
+.review{border-bottom:1px solid var(--line);padding-bottom:8px;overflow-wrap:anywhere}.review b{margin-right:8px}.stars{color:#e8a400;letter-spacing:1px}
+.card button.more+.sm{margin-top:0}

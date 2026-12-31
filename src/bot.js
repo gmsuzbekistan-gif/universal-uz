@@ -157,6 +157,7 @@ const shareButton = (site, p) => ({ text: "↗️ Ulashish", url: "https://t.me/
 const shopButton = site => ({ text: "🛍 Do'konni ochish", web_app: { url: site + "/" } });
 async function menu(env, chat, site) {
   const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "👤 Profil", callback_data: "me" }, { text: "☎️ Aloqa", callback_data: "contact" }]];
+  rows.push([{ text: "🎁 Do'stni taklif qilish", callback_data: "invite" }]);
   if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang." + (await aiOn(env) ? "\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing." : ""), rows);
 }
@@ -219,8 +220,18 @@ export async function stats(env) {
       today: await sum("visit", day()), week: await sum("visit", day(6)), confirmToday: await sum("confirm", day()), confirmAll: await sum("confirm", ""),
       users: (await all(env, "SELECT COUNT(*) AS n FROM users"))[0].n, orders: o.n, sales: o.sum,
     },
-    users: await all(env, "SELECT u.id,u.name,u.username,u.first,u.seen,(SELECT COUNT(*) FROM orders o WHERE o.tg=u.id) AS orders FROM users u ORDER BY u.seen DESC LIMIT 200"),
+    users: await all(env, "SELECT u.id,u.name,u.username,u.first,u.seen,(SELECT COUNT(*) FROM users f WHERE f.ref=u.id) AS invited,(SELECT COUNT(*) FROM orders o WHERE o.tg=u.id) AS orders FROM users u ORDER BY u.seen DESC LIMIT 200"),
   };
+}
+// Har bir foydalanuvchining shaxsiy taklif havolasi.
+async function invite(env, chat, site) {
+  let bot = "";
+  try { bot = (await (await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { method: "POST" })).json()).result?.username || ""; } catch {}
+  if (!bot) return say(env, chat, "Havolani hozir olib bo'lmadi. Birozdan keyin urinib ko'ring.");
+  const link = "https://t.me/" + bot + "?start=ref_" + chat;
+  const n = (await all(env, "SELECT COUNT(*) AS n FROM users WHERE ref=?", chat))[0].n;
+  await say(env, chat, "🎁 Do'stlaringizni taklif qiling!\n\nSizning havolangiz:\n" + link + "\n\nSiz orqali qo'shilganlar: " + n + " ta",
+    [[{ text: "↗️ Do'stlarga yuborish", url: "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("UNIVERSAL.UZ do'koniga taklif qilaman!") }]]);
 }
 async function profile(env, chat, from) {
   const o = (await all(env, "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status=2 THEN total ELSE 0 END),0) AS sum FROM orders WHERE tg=?", chat))[0];
@@ -302,7 +313,11 @@ export async function update(env, u, site) {
   if (cb) await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
   const [kind, a, b] = data.split(":");
   const now = Date.now();
+  // Taklif havolasi faqat yangi foydalanuvchi uchun hisobga olinadi.
+  const by = !cb && /^\/start ref_(\d{1,15})$/.exec(msg.text || "")?.[1];
+  const known = by ? (await all(env, "SELECT 1 FROM users WHERE id=?", from.id)).length : 1;
   await run(env, "INSERT INTO users(id,name,username,first,seen) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=excluded.username, seen=excluded.seen", from.id, fullName(from), from.username || "", now, now);
+  if (!known && Number(by) !== from.id) await run(env, "UPDATE users SET ref=? WHERE id=? AND EXISTS(SELECT 1 FROM users WHERE id=?)", Number(by), from.id, Number(by));
   const channel = isOwner(env, chat) ? "" : await needsSub(env, from.id);
   // Instagram va YouTube obunasini tekshirib bo'lmaydi, shuning uchun faqat tugma ko'rsatiladi.
   const extra = channel ? (await all(env, "SELECT k,v FROM settings WHERE k IN ('instagram','youtube') AND v<>'' ORDER BY k")).map(s => [{ text: s.k === "instagram" ? "📸 Instagramga obuna bo'lish" : "▶️ YouTubega obuna bo'lish", url: s.v }]) : [];
@@ -315,6 +330,13 @@ export async function update(env, u, site) {
   if (kind === "x") return tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: "❌ Buyurtma bekor qilindi." });
   if (kind === "my" || (!cb && cmd === "/buyurtmalar")) return myOrders(env, chat);
   if (kind === "contact") return contact(env, chat);
+  if (kind === "rv" || kind === "rd") {
+    if (!isOwner(env, from.id)) return;
+    if (kind === "rv") await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(a) || 0);
+    else await run(env, "DELETE FROM reviews WHERE id=?", Number(a) || 0);
+    return say(env, chat, kind === "rv" ? "✅ Sharh saytga chiqdi." : "❌ Sharh o'chirildi.");
+  }
+  if (kind === "invite" || (!cb && cmd === "/taklif")) return invite(env, chat, site);
   if (kind === "admin" || kind === "new" || kind === "s" || kind === "users" || kind === "ap" || kind === "rj") {
     if (!isOwner(env, from.id)) return;
     if (kind === "admin") return admin(env, chat, site);

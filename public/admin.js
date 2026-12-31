@@ -33,9 +33,21 @@ async function load() {
   badge("orders", d.orders.filter(o => !o.status).length);
   badge("goods", d.products.filter(p => !p.approved).length);
   drawOrders(); drawProducts();
+  const wait = d.reviews.filter(r => !r.ok).length;
+  badge("goods", d.products.filter(p => !p.approved).length + wait);
+  $("revSum").textContent = d.reviews.length ? d.reviews.length + " ta sharh, " + wait + " tasi tasdiq kutmoqda" : "Hozircha sharh yo'q";
+  const review = data => act(async () => { await send("/api/admin/review", data); await load(); });
+  $("reviews").replaceChildren(...d.reviews.map(r => {
+    const c = el("div", "item"), foot = el("div", "actions");
+    if (!r.ok) foot.append(btn("Saytga chiqarish", () => review({ id: r.id }), "main"));
+    else foot.append(el("span", "tag t2", "Saytda"));
+    foot.append(btn("O'chirish", () => confirm("Sharh o'chirilsinmi?") && review({ id: r.id, remove: true }), "danger"));
+    c.append(el("b", null, "★".repeat(r.stars) + " " + r.name), el("div", "sm", r.product), el("div", null, r.text), foot);
+    return c;
+  }));
   $("users").replaceChildren(...d.users.map(u => {
     const c = el("div", "item user"), info = el("div", "info");
-    info.append(el("b", null, u.name || "Ismsiz"), u.username ? Object.assign(el("a", null, "@" + u.username), { href: "https://t.me/" + encodeURIComponent(u.username), target: "_blank", rel: "noopener" }) : el("div", "sm", "ID " + u.id), el("div", "sm", "Qo'shilgan: " + when(u.first) + " · Oxirgi: " + when(u.seen) + " · Buyurtma: " + u.orders));
+    info.append(el("b", null, u.name || "Ismsiz"), u.username ? Object.assign(el("a", null, "@" + u.username), { href: "https://t.me/" + encodeURIComponent(u.username), target: "_blank", rel: "noopener" }) : el("div", "sm", "ID " + u.id), el("div", "sm", "Qo'shilgan: " + when(u.first) + " · Oxirgi: " + when(u.seen) + " · Buyurtma: " + u.orders + " · Taklif qilgan: " + u.invited));
     c.append(el("span", "ava", (u.name || "?").slice(0, 1).toUpperCase()), info);
     return c;
   }));
@@ -131,11 +143,12 @@ const bannerData = file => {
   return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(file); });
 };
 // Xabar 20 tadan yuboriladi. Internet uzilsa, qayta bosilganda to'xtagan joyidan davom etadi.
-let castState = null;
+let castState = null, castImg = "";
 const castData = async () => {
   const f = $("castFile").files[0];
-  return { text: $("castForm").elements.text.value.trim(), img: f ? await shrink(f, 1000) : "" };
+  return { text: $("castForm").elements.text.value.trim(), img: f ? await shrink(f, 1000) : castImg };
 };
+$("castFile").onchange = () => { castImg = ""; };
 const castBusy = on => { $("castTest").disabled = $("castAll").disabled = on; };
 $("castTest").onclick = async () => {
   if (!$("castForm").reportValidity()) return;
@@ -143,9 +156,7 @@ $("castTest").onclick = async () => {
   if (await act(async () => send("/api/admin/broadcast", { ...await castData(), test: true }), "castmsg")) $("castmsg").textContent = "Sinov xabari Telegram'ingizga yuborildi.";
   castBusy(false);
 };
-$("castForm").onsubmit = async e => {
-  e.preventDefault();
-  if (!confirm("Xabar BARCHA bot foydalanuvchilariga yuborilsinmi?")) return;
+async function castRun() {
   castBusy(true);
   const ok = await act(async () => {
     const d = await castData(), key = d.text + d.img;
@@ -160,10 +171,11 @@ $("castForm").onsubmit = async e => {
   }, "castmsg");
   if (ok) {
     $("castmsg").textContent = "Tayyor. Yuborildi: " + castState.sent + (castState.failed ? ", yetib bormadi: " + castState.failed + " (botni bloklaganlar bo'lishi mumkin)" : "") + ".";
-    castState = null; $("castForm").reset();
+    castState = null; castImg = ""; $("castForm").reset();
   } else $("castmsg").textContent += " \"Hammaga yuborish\"ni qayta bossangiz, davom etadi.";
   castBusy(false);
-};
+}
+$("castForm").onsubmit = e => { e.preventDefault(); if (confirm("Xabar BARCHA bot foydalanuvchilariga yuborilsinmi?")) castRun(); };
 const saveBanner = async data => {
   if (await act(async () => { await send("/api/admin/banner", await data()); $("bannerFile").value = ""; await load(); }, "banmsg")) $("banmsg").textContent = "Saqlandi.";
 };
@@ -183,15 +195,24 @@ $("add").onclick = () => open(null);
 $("close").onclick = () => $("formD").close();
 $("form").onsubmit = async e => {
   e.preventDefault();
+  let saved, d;
+  const tell = $("tell").checked;
   const ok = await act(async () => {
-    const d = Object.fromEntries(new FormData($("form"))), f = $("file").files[0];
+    d = Object.fromEntries(new FormData($("form"))), f = $("file").files[0];
     d.img = f ? await shrink(f) : editing?.img || "";
     if (editing) d.id = editing.id;
     const files = [...$("more").files];
     if (files.length > 4) throw new Error("Qo'shimcha rasm 4 tadan oshmasin.");
     d.more = await Promise.all(files.map(x => shrink(x)));
     d.clearPics = $("clearPics").checked;
-    await send("/api/admin/product", d);
+    saved = await send("/api/admin/product", d);
   }, "fmsg");
-  if (ok) { $("formD").close(); act(load); }
+  if (!ok) return;
+  $("formD").close(); act(load);
+  if (!tell) return;
+  // Yangi mahsulot haqida xabar "Xabar" bo'limi orqali yuboriladi.
+  castImg = d.img; $("castFile").value = "";
+  $("castForm").elements.text.value = ["🆕 " + (d.name || "").trim(), som(Number(d.price)), d.descr ? d.descr.slice(0, 300) : "", location.origin + "/?p=" + saved.id].filter(Boolean).join("\n");
+  show("cast");
+  if (confirm("Mahsulot haqida BARCHA obunachilarga xabar yuborilsinmi?")) castRun();
 };

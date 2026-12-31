@@ -28,6 +28,18 @@ function gallery(p) {
   box.append(track, n);
   return box;
 }
+// Sharhlar oynasi.
+let reviewFor = 0;
+async function reviews(p) {
+  reviewFor = p.id; $("revTitle").textContent = p.name; $("rmsg").textContent = ""; $("revList").replaceChildren(el("p", "sm", "Yuklanmoqda…")); $("revD").showModal();
+  try {
+    const d = await send("/api/reviews?p=" + p.id);
+    if (reviewFor !== p.id) return;
+    $("revList").replaceChildren(...d.reviews.map(r => { const c = el("div", "review"); c.append(el("b", null, r.name), el("span", "stars", "★".repeat(r.stars) + "☆".repeat(5 - r.stars)), el("div", null, r.text)); return c; }));
+    if (!d.reviews.length) $("revList").append(el("p", "sm", "Hali sharh yo'q. Birinchi bo'lib yozing."));
+  } catch { $("revList").replaceChildren(el("p", "sm", "Sharhlarni yuklab bo'lmadi.")); }
+}
+const rate = p => btn(p.reviews ? "⭐ " + p.rating + " (" + p.reviews + " sharh)" : "☆ Sharh qoldirish", () => reviews(p), "more");
 function tools(p) {
   const row = el("div", "tools"), on = fav.includes(p.id);
   const heart = btn(on ? "❤️" : "🤍", () => toggleFav(p.id));
@@ -57,7 +69,7 @@ function draw() {
     if (p.id === shared) card.classList.add("shared");
     const price = el("div", "price", som(p.price));
     if (off(p)) price.append(" ", el("s", "old", som(p.oldprice)), el("span", "off", "-" + off(p) + "%"));
-    card.append(pic, tools(p), price, el("div", null, p.name), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
+    card.append(pic, tools(p), price, el("div", null, p.name), rate(p), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn("Buyurtma berish", () => ask(p), "main") : btn("Savatga", () => change(p.id, 1), "main"));
     return card;
   }));
   $("msg").textContent = list.length ? "" : products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.";
@@ -132,6 +144,7 @@ for (const id of ["sellImg", "chek"]) {
   input.onchange = show;
   $("sell").addEventListener("reset", () => setTimeout(show));
 }
+submit($("revForm"), "rmsg", async d => { await send("/api/reviews", { ...d, pid: reviewFor }); return "Rahmat! Sharhingiz tekshirilgach chiqadi."; });
 $("q").oninput = draw;
 $("sort").onchange = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
