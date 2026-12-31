@@ -314,9 +314,53 @@ async function aiChat(env, chat, question, site) {
   }
 }
 
+// Guruhda bot hamma gapga aralashmaydi: faqat chaqirilganda, o'ziga javob yozilganda
+// yoki do'konga oid savol berilganda javob beradi. Ro'yxatga olish va shaxsiy bo'limlar yo'q.
+const SHOP_WORDS = /narx|qancha|necha pul|bormi|sotib ol|buyurtma|yetkaz|chegirma|mahsulot|do[ʻʼ'‘’`]?kon|katalog|цена|сколько стоит|заказ/i;
+let botName = "";
+async function botUsername(env) {
+  if (!botName) try { botName = (await (await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { method: "POST" })).json()).result?.username || ""; } catch {}
+  return botName;
+}
+async function group(env, msg, site) {
+  const chat = msg.chat.id, text = (msg.text || msg.caption || "").trim();
+  // Kanaldan o'zi tushgan post va boshqa botlar e'tiborsiz; anonim admin esa oddiy odam hisoblanadi.
+  if (!text || msg.is_automatic_forward || (msg.from?.is_bot && msg.sender_chat?.id !== chat)) return;
+  const me = (await botUsername(env)).toLowerCase();
+  if (!me) return;
+  const command = /^\/(\w+)(?:@(\w+))?/.exec(text);
+  if (command && (command[2] ? command[2].toLowerCase() !== me : !["katalog", "qollanma"].includes(command[1]))) return;
+  const to = msg.reply_to_message, mentioned = text.toLowerCase().includes("@" + me), replied = to?.from?.username?.toLowerCase() === me;
+  // Odamlar bir-biriga javob yozayotgan bo'lsa, chaqirilmaguncha aralashmaydi.
+  const chatting = to && !to.is_automatic_forward && !to.from?.is_bot;
+  let called = !!command || mentioned || replied;
+  if (!called && (chatting || text.length > 300)) return;
+  const question = text.replace(new RegExp("@" + me, "ig"), "").replace(/^\/\w+/, "").trim();
+  if (!called) {
+    const words = question.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(w => w.length > 3);
+    const names = await all(env, "SELECT name FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
+    if (!SHOP_WORDS.test(question) && !names.some(p => words.some(w => p.name.toLowerCase().split(/\s+/).includes(w)))) return;
+  }
+  const send = (answer, rows) => tg(env, "sendMessage", { chat_id: chat, text: answer, reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }, reply_markup: { inline_keyboard: rows } });
+  // Guruhda web_app tugmasi ishlamaydi, shuning uchun oddiy havola ishlatiladi.
+  const rows = [[{ text: "🛍 Do'kon", url: site + "/" }, { text: "💬 Botga yozish", url: "https://t.me/" + me + "?start=guruh" }]];
+  const used = async k => (await all(env, "SELECT n FROM stats WHERE day=? AND k=?", day(), k))[0]?.n || 0;
+  if (question && !command && await aiOn(env) && await used("ai:" + chat) < 100 && await used("ai") < 400) {
+    await bump(env, "ai:" + chat); await bump(env, "ai");
+    await tg(env, "sendChatAction", { chat_id: chat, action: "typing" });
+    try {
+      const history = replied && to.text ? [{ role: "assistant", content: to.text.slice(0, 1000) }] : [];
+      const { answer, found } = await askAI(env, question, site, history);
+      return send(answer, [...found.map(p => [{ text: "🛒 " + p.name + " · " + som(p.price), url: site + "/?p=" + p.id }]), ...rows]);
+    } catch (e) { console.error("AI", e.message); }
+  }
+  if (called) await send("Assalomu alaykum! Mahsulotlar va narxlar do'konimizda. Savolingiz bo'lsa, botga yozing.", rows);
+}
 export async function update(env, u, site) {
   const cb = u.callback_query, msg = cb ? cb.message : u.message, from = cb ? cb.from : msg?.from;
-  if (!msg || !from || msg.chat.type !== "private") return;
+  if (!msg || !from) return;
+  if (msg.chat.type === "group" || msg.chat.type === "supergroup") return cb ? undefined : group(env, msg, site);
+  if (msg.chat.type !== "private") return;
   const chat = msg.chat.id, data = cb?.data || "", cmd = (msg.text || "").split(/[ @]/)[0];
   if (cb) await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
   const [kind, a, b] = data.split(":");
