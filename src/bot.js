@@ -148,16 +148,24 @@ export async function telegramUser(env, initData) {
 export async function setup(env, site) {
   const ok = await tg(env, "setWebhook", { url: site + "/api/telegram", secret_token: await webhookSecret(env), allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
   if (!ok) return false;
-  await tg(env, "setMyCommands", { commands: [{ command: "start", description: "Bosh menyu" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }, { command: "profil", description: "Profilim" }] });
+  await tg(env, "setMyCommands", { commands: [{ command: "start", description: "Bosh menyu" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }, { command: "profil", description: "Profilim" }, { command: "qollanma", description: "Qo'llanma" }] });
   await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Do'kon", web_app: { url: site + "/" } } });
   return true;
 }
 
+// Qo'llanma: video va qisqa qadamlar. Video yuborilmasa, havolasi bilan matn boradi.
+const GUIDE = "https://assets.vidiq.com/compositions/ff5839db-109c-457f-b711-34f79ec9c8c6/m2skzirplfzkcez6dq0xjbag.mp4";
+async function guide(env, chat, site) {
+  const text = ["❓ Qanday buyurtma beriladi?", "", "1. Mahsulotni tanlang yoki qidiruvga nomini yozing.", "2. \"Buyurtma berish\" tugmasini bosib, tasdiqlang.", "3. \"Savatga\" tugmasi bor mahsulotlarda: Savatni oching, ism, telefon va manzilni yozib yuboring.", "4. Mahsulot sotmoqchi bo'lsangiz, \"E'lon berish\" tugmasini bosing."].join("\n");
+  const markup = { inline_keyboard: [[shopButton(site)]] };
+  if (await tg(env, "sendVideo", { chat_id: chat, video: GUIDE, caption: text, reply_markup: markup })) return;
+  await say(env, chat, text + "\n\n🎬 Video: " + GUIDE, markup.inline_keyboard);
+}
 const shareButton = (site, p) => ({ text: "↗️ Ulashish", url: "https://t.me/share/url?url=" + encodeURIComponent(site + "/?p=" + p.id) + "&text=" + encodeURIComponent(p.name + " — " + som(p.price)) });
 const shopButton = site => ({ text: "🛍 Do'konni ochish", web_app: { url: site + "/" } });
 async function menu(env, chat, site) {
   const rows = [[shopButton(site)], [{ text: "🗂 Katalog", callback_data: "cats" }, { text: "📦 Buyurtmalarim", callback_data: "my" }], [{ text: "👤 Profil", callback_data: "me" }, { text: "☎️ Aloqa", callback_data: "contact" }]];
-  rows.push([{ text: "🎁 Do'stni taklif qilish", callback_data: "invite" }]);
+  rows.push([{ text: "🎁 Do'stni taklif qilish", callback_data: "invite" }], [{ text: "❓ Qo'llanma", callback_data: "help" }]);
   if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, "UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang." + (await aiOn(env) ? "\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing." : ""), rows);
 }
@@ -336,6 +344,7 @@ export async function update(env, u, site) {
     else await run(env, "DELETE FROM reviews WHERE id=?", Number(a) || 0);
     return say(env, chat, kind === "rv" ? "✅ Sharh saytga chiqdi." : "❌ Sharh o'chirildi.");
   }
+  if (kind === "help" || (!cb && cmd === "/qollanma")) return guide(env, chat, site);
   if (kind === "invite" || (!cb && cmd === "/taklif")) return invite(env, chat, site);
   if (kind === "admin" || kind === "new" || kind === "s" || kind === "users" || kind === "ap" || kind === "rj") {
     if (!isOwner(env, from.id)) return;

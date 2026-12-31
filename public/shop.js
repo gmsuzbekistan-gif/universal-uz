@@ -148,6 +148,8 @@ submit($("revForm"), "rmsg", async d => { await send("/api/reviews", { ...d, pid
 $("q").oninput = draw;
 $("sort").onchange = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
+$("helpBtn").onclick = () => $("helpD").showModal();
+$("helpD").addEventListener("close", () => $("helpVideo").pause());
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
 $("okLink").onclick = () => fetch("/api/click", { method: "POST", keepalive: true }).catch(() => {}) && setTimeout(() => $("okD").close(), 0);
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
