@@ -14,7 +14,7 @@ const som = n => n.toLocaleString("ru-RU") + " " + t("so'm");
 const off = p => p.oldprice > p.price ? Math.max(1, Math.round((1 - p.price / p.oldprice) * 100)) : 0;
 const SORT = { cheap: (a, b) => a.price - b.price, dear: (a, b) => b.price - a.price, sale: (a, b) => off(b) - off(a) };
 const SALE = "🔥 Chegirmalar";
-let products = [], cats = [], cat = "Barchasi", cart = {};
+let products = [], cats = [], cat = "Barchasi", cart = {}, deal = null, bot = "";
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 let fav = [];
 try { fav = JSON.parse(localStorage.getItem("fav")) || []; } catch {}
@@ -84,9 +84,27 @@ function card(p) {
   box.append(photo, el("div", "sm", p.reviews ? "⭐ " + p.rating + " (" + p.reviews + ")" : p.cat ? t(p.cat) : ""), priceBox(p), buyButton(p));
   return box;
 }
+const outside = (href, text) => Object.assign(el("a", "link", text), { href, target: "_blank", rel: "noopener" });
+const left = () => { const s = Math.max(0, Math.floor((deal.until - Date.now()) / 1000)); return [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, "0")).join(":"); };
+setInterval(() => {
+  if (!deal) return;
+  if (Date.now() >= deal.until) { deal = null; return drawDeal(); }
+  const clock = document.querySelector("#deal time"); if (clock) clock.textContent = left();
+}, 1000);
+function drawDeal() {
+  const p = deal && products.find(x => x.id === deal.id);
+  $("deal").hidden = !p || cat !== "Barchasi" || !!$("q").value.trim();
+  if (!p) return;
+  const head = el("div", "row"), open = btn("", () => openProduct(p), "dealbox"), info = el("span", "info");
+  head.append(el("h2", "title", t("🔥 Kun mahsuloti")), el("time", null, left()));
+  const src = p.img || (p.pics.length ? "/api/pic/" + p.pics[0] : "");
+  info.append(el("b", null, p.name), priceBox(p), ...(off(p) ? [el("span", "off", "-" + off(p) + "%")] : []));
+  open.append(src ? Object.assign(el("img"), { src, alt: "" }) : el("span", "pic", p.name[0]), info);
+  $("deal").replaceChildren(head, open);
+}
 function openProduct(p) {
   const pic = p.img || p.pics.length ? gallery(p) : el("div", "pic", p.name[0]);
-  $("prodBody").replaceChildren(pic, priceBox(p), el("b", "big", p.name), tools(p), ...(p.descr ? [el("div", "full", p.descr)] : []), el("div", "sm", p.seller), rate(p), buyButton(p));
+  $("prodBody").replaceChildren(pic, priceBox(p), el("b", "big", p.name), tools(p), ...(p.descr ? [el("div", "full", p.descr)] : []), ...(p.video ? [outside(p.video, t("🎬 Videoni ko'rish"))] : []), ...(bot ? [outside("https://t.me/" + bot + "?start=w_" + p.id, t("🔔 Narx tushsa xabar ber"))] : []), el("div", "sm", p.seller), rate(p), buyButton(p));
   if (!$("prodD").open) $("prodD").showModal();
 }
 // Turkum, chegirma yoki sevimlilar tanlanadi va ro'yxat boshiga o'tiladi.
@@ -112,6 +130,7 @@ function draw() {
   // Mahsulot ko'payganda bosh sahifada alohida qatorlar chiqadi.
   const front = cat === "Barchasi" && !s && products.length >= 8;
   $("rails").replaceChildren(...(front && products.some(off) ? [rail(t("🔥 Chegirmalar"), products.filter(off).sort(SORT.sale))] : []), ...(front ? [rail(t("🆕 Yangi mahsulotlar"), products)] : []));
+  drawDeal();
   $("listTitle").textContent = cat === "Barchasi" ? t("Barcha mahsulotlar") : t(cat);
   $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...(fav.length || cat === FAV ? [FAV] : [])].map(c => { const b = btn(t(c), () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
   const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : cat === FAV ? fav.includes(p.id) : p.cat === cat)) && (p.name + " " + (p.uz || p.name_ru || "")).toLowerCase().includes(s));
@@ -213,7 +232,7 @@ send("/api/banner").then(d => {
   $("banner").hidden = false;
   document.querySelector(".hero").hidden = true; // banner bor bo'lsa, sarlavha takrorlanmaydi
 }).catch(() => {});
-send("/api/products").then(d => { products = lang === "ru" ? d.products.map(p => ({ ...p, name: p.name_ru || p.name, descr: p.descr_ru || p.descr, uz: p.name })) : d.products; cats = d.cats; showPlaces(d); showPay(d.ad);
+send("/api/products").then(d => { products = lang === "ru" ? d.products.map(p => ({ ...p, name: p.name_ru || p.name, descr: p.descr_ru || p.descr, uz: p.name })) : d.products; cats = d.cats; deal = d.deal; bot = d.bot; showPlaces(d); showPay(d.ad);
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));

@@ -134,6 +134,7 @@ function drawProducts() {
       btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }), "danger"));
     c.append(foot);
     if (p.approved === 1) c.append(btn(p.soldout ? "✅ Sotuvga qaytarish" : "⛔ Tugadi (vaqtincha yo'q)", () => act(async () => { await send("/api/admin/stock", { id: p.id, soldout: !p.soldout }); await load(); }), "wide"));
+    if (p.approved === 1 && !p.soldout) c.append(btn(data.deal === p.id ? "🔥 Kun mahsuloti: olib tashlash" : "🔥 Kun mahsuloti qilish", () => act(async () => { await send("/api/admin/deal", { id: data.deal === p.id ? 0 : p.id }); await load(); }), "wide"));
     return c;
   }));
   if (!list.length) $("products").append(empty(q ? "Bunday mahsulot topilmadi." : "Hozircha mahsulot yo'q."));
@@ -163,7 +164,7 @@ for (const b of document.querySelectorAll("[data-add]")) b.onclick = () => open(
 show("home");
 function open(p) {
   editing = p; $("form").reset(); $("fmsg").textContent = "";
-  if (p) for (const k of ["name", "price", "oldprice", "cat", "seller", "url", "descr", "name_ru", "descr_ru"]) $("form").elements[k].value = p[k] || "";
+  if (p) for (const k of ["name", "price", "oldprice", "cat", "seller", "url", "video", "descr", "name_ru", "descr_ru"]) $("form").elements[k].value = p[k] || "";
   $("clearBox").hidden = !p?.pics?.length;
   $("picCount").textContent = p?.pics?.length || 0;
   $("formD").showModal();

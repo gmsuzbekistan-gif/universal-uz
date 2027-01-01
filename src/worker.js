@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport, contestInfo, leaders } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport, contestInfo, leaders, botUsername, alertWatchers, sendAlerts } from "./bot.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -36,18 +36,27 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
   POSTS_SCHEMA,
+  "CREATE TABLE IF NOT EXISTS watch(pid INTEGER, tg INTEGER, PRIMARY KEY(pid,tg))",
+  "CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, tg INTEGER, pid INTEGER, kind TEXT)",
+  "CREATE TABLE IF NOT EXISTS deal(id INTEGER PRIMARY KEY, pid INTEGER, day TEXT)",
   "CREATE TABLE IF NOT EXISTS contest(id INTEGER PRIMARY KEY, goal INTEGER, prize TEXT, since INTEGER)",
 ];
 // Yangi mahsulot raqami: mavjud va avval o'chirilganlarning eng kattasidan keyingisi.
 const NEXT_ID = "(SELECT MAX(COALESCE((SELECT MAX(id) FROM products),0), COALESCE((SELECT MAX(CAST(SUBSTR(k,5) AS INTEGER)) FROM seeds WHERE k LIKE 'del-%'),0))+1)";
 let ready = false;
+const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+// Kun mahsuloti Toshkent vaqti bilan yarim tungacha turadi.
+async function dealOfDay(env) {
+  const d = (await all(env, "SELECT d.pid AS id FROM deal d JOIN products p ON p.id=d.pid WHERE d.day=? AND p.approved=1 AND COALESCE(p.soldout,0)=0", today()))[0];
+  return d ? { id: d.id, until: Date.parse(today() + "T23:59:59+05:00") } : null;
+}
 const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'self' https://web.telegram.org";
 const page = (status, type, body, cache = "public, max-age=300") => new Response(body, { status, headers: { "content-type": type + "; charset=utf-8", "cache-control": cache, "x-content-type-options": "nosniff", "content-security-policy": CSP } });
 // Har bir mahsulotning alohida sahifasi: Telegram havolada rasm va narxni ko'rsatadi, Google esa topadi.
 async function productPage(env, url, id) {
   const ru = url.searchParams.get("lang") === "ru";
-  const p = (await all(env, "SELECT id,name,name_ru,price,oldprice,seller,descr,descr_ru,soldout,LENGTH(img) AS size FROM products WHERE id=? AND approved=1", id))[0];
+  const p = (await all(env, "SELECT id,name,name_ru,price,oldprice,seller,descr,descr_ru,soldout,video,LENGTH(img) AS size FROM products WHERE id=? AND approved=1", id))[0];
   if (!p) return page(404, "text/html", '<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Topilmadi · UNIVERSAL.UZ</title><link rel="stylesheet" href="/style.css"><main class="wrap"><p>Bu mahsulot endi mavjud emas.</p><a class="buy" href="/">Do\'konga o\'tish</a></main></html>', "no-store");
   const name = ru ? p.name_ru || p.name : p.name, descr = ru ? p.descr_ru || p.descr : p.descr;
   const pic = p.size ? null : (await all(env, "SELECT id FROM pics WHERE pid=? ORDER BY id LIMIT 1", id))[0];
@@ -63,7 +72,7 @@ async function productPage(env, url, id) {
     '<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><script type="application/ld+json">' + data + "</script></head><body>" +
     '<header><div class="wrap top"><h1><img class="brand" src="/logo.png" alt="">UNIVERSAL<b>.UZ</b></h1></div></header><main class="wrap"><article class="card one"><img src="' + esc(img) + '" alt="' + esc(name) + '">' +
     '<div class="price">' + esc(money(p.price)) + (p.oldprice > p.price ? ' <s class="old">' + esc(money(p.oldprice)) + "</s>" : "") + "</div><h2>" + esc(name) + "</h2>" + (gone ? '<b class="gone">' + esc(gone) + "</b>" : "") +
-    (descr ? '<p class="full">' + esc(descr) + "</p>" : "") + '<div class="sm">' + esc(p.seller) + '</div><a class="buy" href="/?p=' + p.id + (ru ? "&amp;lang=ru" : "") + '">' + (ru ? "Открыть в магазине" : "Do'konda ochish") + "</a></article></main></body></html>");
+    (descr ? '<p class="full">' + esc(descr) + "</p>" : "") + (p.video ? '<a href="' + esc(p.video) + '" target="_blank" rel="noopener">' + (ru ? "🎬 Смотреть видео" : "🎬 Videoni ko'rish") + "</a>" : "") + '<div class="sm">' + esc(p.seller) + '</div><a class="buy" href="/?p=' + p.id + (ru ? "&amp;lang=ru" : "") + '">' + (ru ? "Открыть в магазине" : "Do'konda ochish") + "</a></article></main></body></html>");
 }
 async function sitemap(env, url) {
   const list = await all(env, "SELECT id FROM products WHERE approved=1 ORDER BY id DESC LIMIT 5000");
@@ -167,7 +176,7 @@ async function api(req, env, ctx, url, ip) {
     return new Response(null, { status: 302, headers: { location: p?.url ? new URL(p.url).href : url.origin + "/", "cache-control": "no-store" } });
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,soldout,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
+  if (route === "GET /api/products") return { cats: CATS, deal: await dealOfDay(env), bot: env.TELEGRAM_BOT_TOKEN ? await botUsername(env) : "", ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,soldout,video,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -207,7 +216,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), contest: await contestInfo(env), leaders: await leaders(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), deal: (await dealOfDay(env))?.id || 0, contest: await contestInfo(env), leaders: await leaders(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   if (route === "GET /api/admin/posts") return { posts: await listPosts(env) };
   if (route === "GET /api/admin/post") return { post: await getPost(env, Number(url.searchParams.get("id")) || 0) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : url.pathname.startsWith("/api/admin/post") ? 1.5e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
@@ -253,7 +262,12 @@ async function api(req, env, ctx, url, ip) {
     if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
     await run(env, "UPDATE products SET img=? WHERE id=? AND COALESCE(img,'')=''", img, Number(b.id) || 0);
   } else if (route === "POST /api/admin/stock") {
+    const back = (await all(env, "SELECT soldout FROM products WHERE id=?", Number(b.id) || 0))[0]?.soldout && !b.soldout;
     await run(env, "UPDATE products SET soldout=? WHERE id=?", b.soldout ? 1 : 0, Number(b.id) || 0);
+    if (back) ctx.waitUntil(alertWatchers(env, Number(b.id), "stock").catch(e => console.error(e)));
+  } else if (route === "POST /api/admin/deal") {
+    if (b.id) await run(env, "INSERT INTO deal(id,pid,day) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET pid=excluded.pid, day=excluded.day", Number(b.id), today());
+    else await run(env, "DELETE FROM deal");
   } else if (route === "POST /api/admin/review") {
     if (b.remove) await run(env, "DELETE FROM reviews WHERE id=?", Number(b.id) || 0);
     else await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(b.id) || 0);
@@ -296,7 +310,7 @@ async function api(req, env, ctx, url, ip) {
   } else if (route === "POST /api/admin/product") {
     const descr = typeof b.descr === "string" ? b.descr.trim() : "";
     if (descr.length > 500) throw new Bad("Tavsif 500 belgidan oshmasin.");
-    const f = [...product(b, true), link(b.url), descr];
+    const f = [...product(b, true), link(b.url), descr], video = link(b.video);
     // Eski narx kiritilsa, chegirma ko'rsatiladi.
     const was = b.oldprice ? Number(b.oldprice) : null;
     if (was !== null && (!Number.isSafeInteger(was) || was <= f[1] || was > 1e10)) throw new Bad("Eski narx yangi narxdan katta bo'lishi kerak.");
@@ -305,14 +319,15 @@ async function api(req, env, ctx, url, ip) {
     const nameRu = String(b.name_ru || "").trim(), descrRu = String(b.descr_ru || "").trim();
     if (nameRu.length > 80 || descrRu.length > 500) throw new Bad("Ruscha nom 80, tavsif 500 belgidan oshmasin.");
     b.fresh = false;
-    const old = b.id ? (await all(env, "SELECT approved FROM products WHERE id=?", Number(b.id)))[0]?.approved : undefined;
+    const prev = b.id ? (await all(env, "SELECT approved,price FROM products WHERE id=?", Number(b.id)))[0] : undefined, old = prev?.approved;
     if (b.id) {
       await run(env, "UPDATE products SET name=?,price=?,cat=?,seller=?,img=?,url=?,descr=?,oldprice=? WHERE id=?", ...f, was, Number(b.id));
       // Kutayotgan so'rov tanlangan joyga chiqariladi.
       if (old === 0 && (await publishAd(env, Number(b.id), url.origin))?.failed) throw new Bad("Kanalga chiqmadi. Bot kanalda admin ekanini tekshiring.");
     }
     else b.id = (await run(env, "INSERT INTO products(id,name,price,cat,seller,img,url,descr,oldprice,approved) VALUES(" + NEXT_ID + ",?,?,?,?,?,?,?,?,1)", ...f, was)).meta.last_row_id, b.fresh = true;
-    await run(env, "UPDATE products SET name_ru=?, descr_ru=? WHERE id=?", nameRu, descrRu, Number(b.id));
+    await run(env, "UPDATE products SET name_ru=?, descr_ru=?, video=? WHERE id=?", nameRu, descrRu, video, Number(b.id));
+    if (old === 1 && f[1] < prev.price) ctx.waitUntil(alertWatchers(env, Number(b.id), "price").catch(e => console.error(e)));
     // Yangi rasmlar tanlansa, eskilarining o'rniga yoziladi.
     if (more.length || b.clearPics) await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id));
     for (const img of more) await run(env, "INSERT INTO pics(pid,img) VALUES(?,?)", Number(b.id), img);
@@ -320,6 +335,7 @@ async function api(req, env, ctx, url, ip) {
     return { ok: true, id: Number(b.id) };
   } else if (route === "POST /api/admin/delete") {
     await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id) || 0);
+    for (const table of ["watch", "alerts", "deal"]) await run(env, "DELETE FROM " + table + " WHERE pid=?", Number(b.id) || 0);
     await run(env, "DELETE FROM reviews WHERE pid=?", Number(b.id) || 0);
     await run(env, "INSERT OR IGNORE INTO seeds(k) VALUES(?)", "del-" + (Number(b.id) || 0));
     await run(env, "DELETE FROM stats WHERE k=?", "p:" + (Number(b.id) || 0));
@@ -335,6 +351,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(duePosts(env).catch(e => console.error(e)));
     ctx.waitUntil(dailyReport(env).catch(e => console.error(e)));
+    ctx.waitUntil(sendAlerts(env).catch(e => console.error(e)));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -357,6 +374,7 @@ export default {
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN auto INTEGER DEFAULT 1").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN soldout INTEGER DEFAULT 0").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN video TEXT DEFAULT ''").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ref INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN lang TEXT").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN name_ru TEXT DEFAULT ''").run().catch(() => {});

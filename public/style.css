@@ -121,3 +121,9 @@ button.line{display:flex;justify-content:space-between;gap:8px;text-align:left}
  #nav i{font-style:normal;font-size:20px}
  #nav b{position:absolute;top:0;left:54%;min-width:18px;border-radius:999px;background:#d92d42;color:#fff;font-size:11px;padding:0 5px}
 }
+#deal time{font-weight:800;font-variant-numeric:tabular-nums;background:var(--fg);color:var(--bg);border-radius:10px;padding:4px 10px}
+#deal .title{margin-right:auto}#deal .row{margin-top:14px}#deal .row .title{margin:0}
+button.dealbox{display:flex;gap:12px;width:100%;margin-top:10px;padding:10px;text-align:left;border:2px solid #d92d42}
+.dealbox img,.dealbox .pic{width:120px;height:120px;flex:none;object-fit:cover;border-radius:12px}
+.dealbox .info{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}.dealbox .off{margin:0}
+a.link{display:block;text-align:center;text-decoration:none;font-weight:600;border:1px solid var(--line);border-radius:12px;padding:10px}

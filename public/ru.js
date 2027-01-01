@@ -2,6 +2,9 @@
 const RU = {
  "E'lon berish": "Продать",
  "Barcha mahsulotlar": "Все товары",
+ "🔥 Kun mahsuloti": "🔥 Товар дня",
+ "🎬 Videoni ko'rish": "🎬 Смотреть видео",
+ "🔔 Narx tushsa xabar ber": "🔔 Сообщить о снижении цены",
  "🆕 Yangi mahsulotlar": "🆕 Новинки",
  "Bosh sahifa": "Главная",
  "Katalog": "Каталог",

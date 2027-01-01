@@ -212,9 +212,36 @@ async function product(env, chat, id, site, l) {
   const row = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0], p = row && local(row, l);
   if (!p) return say(env, chat, t("Bu mahsulot endi mavjud emas.", "Этого товара больше нет."), [back(l, "cats")]);
   const text = (p.soldout ? t("⛔ Vaqtincha yo'q", "⛔ Временно нет в наличии") + "\n\n" : "") + p.name + "\n" + cost(p, l) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
-  const markup = { inline_keyboard: [[p.url && !p.soldout ? { text: t("🛒 Buyurtma berish", "🛒 Заказать"), callback_data: "o:" + p.id } : shopButton(site, l)], [shareButton(site, p, l)], back(l, "c:" + p.cat + ":0")] };
+  const markup = { inline_keyboard: [[p.url && !p.soldout ? { text: t("🛒 Buyurtma berish", "🛒 Заказать"), callback_data: "o:" + p.id } : shopButton(site, l)], ...(p.video ? [[{ text: t("🎬 Videoni ko'rish", "🎬 Смотреть видео"), url: p.video }]] : []), [await watchButton(env, chat, p.id, l)], [shareButton(site, p, l)], back(l, "c:" + p.cat + ":0")] };
   if (p.img) return photo(env, chat, p.img, text, markup);
   await say(env, chat, text, markup.inline_keyboard);
+}
+// Narx tushsa yoki tugagan mahsulot qaytsa, kuzatuvchiga xabar boradi.
+const watching = async (env, chat, pid) => (await all(env, "SELECT 1 FROM watch WHERE pid=? AND tg=?", pid, chat)).length > 0;
+async function watchButton(env, chat, pid, l) {
+  const on = await watching(env, chat, pid), t = pick(l);
+  return { text: on ? t("🔕 Kuzatishni bekor qilish", "🔕 Не следить") : t("🔔 Narx tushsa xabar ber", "🔔 Сообщить о снижении цены"), callback_data: (on ? "uw:" : "w:") + pid };
+}
+async function watch(env, chat, pid, on, l) {
+  const t = pick(l);
+  if (!(await all(env, "SELECT 1 FROM products WHERE id=? AND approved=1", pid)).length) return say(env, chat, t("Bu mahsulot endi mavjud emas.", "Этого товара больше нет."), [home(l)]);
+  if (!on) await run(env, "DELETE FROM watch WHERE pid=? AND tg=?", pid, chat);
+  else if (!await watching(env, chat, pid)) await run(env, "INSERT INTO watch(pid,tg) VALUES(?,?)", pid, chat);
+  await say(env, chat, on ? t("🔔 Kelishdik! Narxi tushsa yoki tugab, qayta kelsa, xabar beraman.", "🔔 Договорились! Напишу, если цена снизится или товар снова появится.") : t("🔕 Kuzatish bekor qilindi.", "🔕 Больше не слежу."), [back(l, "p:" + pid)]);
+}
+// Navbatdagi xabarlar oz-ozdan yuboriladi (bir so'rovdagi chaqiruvlar cheklangan).
+export async function sendAlerts(env, site) {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  for (const a of await all(env, "SELECT a.id,a.tg,a.pid,a.kind,p.name,p.name_ru,p.price,p.oldprice FROM alerts a LEFT JOIN products p ON p.id=a.pid AND p.approved=1 AND COALESCE(p.soldout,0)=0 ORDER BY a.id LIMIT 12")) {
+    if (!(await run(env, "DELETE FROM alerts WHERE id=?", a.id)).meta.changes || !a.name) continue;
+    const l = await langOf(env, a.tg), t = pick(l), p = local(a, l);
+    await say(env, a.tg, (a.kind === "price" ? t("📉 Narx tushdi!", "📉 Цена снизилась!") : t("✅ Mahsulot yana sotuvda!", "✅ Товар снова в наличии!")) + "\n\n" + p.name + "\n" + cost(p, l), [[{ text: t("👀 Ko'rish", "👀 Открыть"), callback_data: "p:" + a.pid }], home(l)]);
+  }
+}
+export async function alertWatchers(env, pid, kind) {
+  await run(env, "DELETE FROM alerts WHERE pid=?", pid);
+  await run(env, "INSERT INTO alerts(tg,pid,kind) SELECT tg,pid,? FROM watch WHERE pid=?", kind, pid);
+  await sendAlerts(env);
 }
 // Havolaga o'tishdan oldin xaridor tasdiqlaydi yoki bekor qiladi.
 async function confirmOrder(env, chat, id, site, l) {
@@ -449,7 +476,7 @@ async function hear(env, voice, l, key, seconds, perDay) {
 // yoki do'konga oid savol berilganda javob beradi. Ro'yxatga olish va shaxsiy bo'limlar yo'q.
 const SHOP_WORDS = /narx|qancha|necha pul|bormi|sotib ol|buyurtma|yetkaz|chegirma|mahsulot|do[ʻʼ'‘’`]?kon|katalog|цена|цену|сколько стоит|заказ|доставк|скидк|купить|товар|магазин/i;
 let botName = "";
-async function botUsername(env) {
+export async function botUsername(env) {
   if (!botName) try { botName = (await (await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { method: "POST" })).json()).result?.username || ""; } catch {}
   return botName;
 }
@@ -523,6 +550,9 @@ export async function update(env, u, site) {
   if (!known && Number(by) !== from.id) await run(env, "UPDATE users SET ref=?, ok=0 WHERE id=? AND EXISTS(SELECT 1 FROM users WHERE id=?)", Number(by), from.id, Number(by));
   if (kind === "lang") await run(env, "UPDATE users SET lang=? WHERE id=?", a === "ru" ? "ru" : "uz", from.id);
   const l = await langOf(env, from.id, from), t = pick(l);
+  if (kind === "w" || kind === "uw") return watch(env, chat, Number(a) || 0, kind === "w", l);
+  const wanted = !cb && /^\/start w_(\d{1,12})$/.exec(msg.text || "")?.[1];
+  if (wanted) return watch(env, chat, Number(wanted), true, l);
   const channel = isOwner(env, chat) ? "" : await needsSub(env, from.id);
   // Instagram va YouTube obunasini tekshirib bo'lmaydi, shuning uchun faqat tugma ko'rsatiladi.
   const extra = channel ? (await all(env, "SELECT k,v FROM settings WHERE k IN ('instagram','youtube') AND v<>'' ORDER BY k")).map(s => [{ text: s.k === "instagram" ? t("📸 Instagramga obuna bo'lish", "📸 Подписаться на Instagram") : t("▶️ YouTubega obuna bo'lish", "▶️ Подписаться на YouTube"), url: s.v }]) : [];
