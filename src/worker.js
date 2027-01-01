@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage } from "./bot.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -182,6 +182,10 @@ async function api(req, env, ctx, url, ip) {
     if (!env.AI) throw new Bad("AI ulanmagan.");
     try { return await toRussian(env, text(b.name, 80), String(b.descr || "").trim().slice(0, 500)); }
     catch (e) { console.error(e); throw new Bad("Tarjima bo'lmadi: " + String(e.message).slice(0, 200)); }
+  } else if (route === "POST /api/admin/image") {
+    const r = await makeImage(env, text(b.prompt, 500));
+    if (r.error) throw new Bad(r.error);
+    return r;
   } else if (route === "POST /api/admin/review") {
     if (b.remove) await run(env, "DELETE FROM reviews WHERE id=?", Number(b.id) || 0);
     else await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(b.id) || 0);

@@ -302,6 +302,29 @@ export async function toRussian(env, name, descr) {
   if (!first?.trim()) throw new Error("AI bo'sh javob qaytardi");
   return { name_ru: first.trim().slice(0, 80), descr_ru: descr ? rest.join("\n").trim().slice(0, 500) : "" };
 }
+// Matndan rasm yaratadi (Workers AI, FLUX). Bepul limit uchun kuniga 20 ta.
+export async function makeImage(env, prompt) {
+  if (!env.AI) return { error: "AI ulanmagan." };
+  if (((await all(env, "SELECT n FROM stats WHERE day=? AND k='image'", day()))[0]?.n || 0) >= 20) return { error: "Bugungi rasm limiti (20 ta) tugadi, ertaga urinib ko'ring." };
+  await bump(env, "image");
+  try {
+    // Model inglizcha tavsifni yaxshi tushunadi, shuning uchun avval tarjima qilinadi.
+    const out = await env.AI.run(AI_MODEL, { messages: [
+      { role: "system", content: "Turn the user's picture request (Uzbek or Russian) into one short English prompt for an image generator. Add no text or lettering to the picture. Reply with the prompt only." },
+      { role: "user", content: prompt }], max_completion_tokens: 200, chat_template_kwargs: { enable_thinking: false } });
+    const english = String(out?.choices?.[0]?.message?.content || out?.response || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim() || prompt;
+    const r = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: english.slice(0, 2000), steps: 4 });
+    if (!r?.image) throw new Error("bo'sh javob");
+    return { img: "data:image/jpeg;base64," + r.image };
+  } catch (e) { console.error("Rasm", e.message); return { error: "Rasm yaratilmadi. Boshqacha so'z bilan urinib ko'ring." }; }
+}
+async function drawForOwner(env, chat, prompt) {
+  if (!prompt) return say(env, chat, "Rasmda nima bo'lishini yozing. Masalan:\n/rasm yangi yil chegirmasi uchun sovg'a qutilari");
+  await tg(env, "sendChatAction", { chat_id: chat, action: "upload_photo" });
+  const r = await makeImage(env, prompt.slice(0, 500));
+  if (r.error) return say(env, chat, r.error);
+  return photo(env, chat, r.img, "🎨 " + prompt.slice(0, 500) + "\n\nAI yaratgan rasm.");
+}
 export async function askAI(env, question, site, history = []) {
   const list = await all(env, "SELECT id,name,name_ru,price,oldprice,cat,descr FROM products WHERE approved=1 ORDER BY id DESC LIMIT 40");
   const phone = (await all(env, "SELECT v FROM settings WHERE k='phone'"))[0]?.v;
@@ -462,6 +485,10 @@ export async function update(env, u, site) {
     if (kind === "rv") await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(a) || 0);
     else await run(env, "DELETE FROM reviews WHERE id=?", Number(a) || 0);
     return say(env, chat, kind === "rv" ? "✅ Sharh saytga chiqdi." : "❌ Sharh o'chirildi.");
+  }
+  if (!cb && cmd === "/rasm") {
+    if (isOwner(env, from.id)) return drawForOwner(env, chat, msg.text.replace(/^\/rasm(@\w+)?/, "").trim());
+    return menu(env, chat, site, l);
   }
   if (kind === "help" || (!cb && cmd === "/qollanma")) return guide(env, chat, site, l);
   if (kind === "invite" || (!cb && cmd === "/taklif")) return invite(env, chat, site, l);

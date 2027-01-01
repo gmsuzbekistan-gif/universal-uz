@@ -235,8 +235,21 @@ function drawPosts() {
   if (!list.length) $("posts").append(empty("Bu yerda post yo'q."));
   badge("post", posts.filter(p => p.status === "wait" || p.status === "send").length);
 }
-$("postForm").oninput = e => { if (e.target.id !== "postFile" && e.target.id !== "postFrom") preview(); };
+$("postForm").oninput = e => { if (!["postFile", "postFrom", "postPrompt"].includes(e.target.id)) preview(); };
 $("postFile").onchange = () => act(async () => { const f = $("postFile").files[0]; if (f) { postImg = await shrink(f, 1000); preview(); } }, "postmsg");
+$("postDraw").onclick = async () => {
+  const prompt = $("postPrompt").value.trim();
+  if (!prompt) { $("postmsg").textContent = "Rasmda nima bo'lishini yozing."; return; }
+  postBusy(true); $("postmsg").textContent = "Rasm yaratilmoqda…";
+  if (await act(async () => {
+    const { img } = await send("/api/admin/image", { prompt });
+    const bytes = Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0));
+    postImg = await shrink(new Blob([bytes], { type: "image/jpeg" }), 1000);
+    $("postFile").value = ""; preview();
+  }, "postmsg")) $("postmsg").textContent = "Tayyor. Yoqmasa, qayta bosing.";
+  postBusy(false);
+};
+$("postPrompt").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("postDraw").click(); } };
 $("postNoImg").onclick = () => { postImg = ""; $("postFile").value = ""; preview(); };
 $("postFrom").onchange = () => {
   const p = data.products.find(x => x.id === Number($("postFrom").value));
