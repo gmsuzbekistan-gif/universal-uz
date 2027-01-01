@@ -184,7 +184,7 @@ const shopButton = (site, l) => ({ text: l === "ru" ? "🛍 Открыть ма�
 async function menu(env, chat, site, l) {
   const t = pick(l);
   const rows = [[shopButton(site, l)], [{ text: t("🗂 Katalog", "🗂 Каталог"), callback_data: "cats" }, { text: t("📦 Buyurtmalarim", "📦 Мои заказы"), callback_data: "my" }], [{ text: t("👤 Profil", "👤 Профиль"), callback_data: "me" }, { text: t("☎️ Aloqa", "☎️ Контакты"), callback_data: "contact" }]];
-  rows.push([{ text: t("🎁 Do'stni taklif qilish", "🎁 Пригласить друга"), callback_data: "invite" }], [{ text: t("❓ Qo'llanma", "❓ Инструкция"), callback_data: "help" }, { text: t("🌐 Русский", "🌐 O'zbekcha"), callback_data: t("lang:ru", "lang:uz") }]);
+  rows.push([{ text: t("🎁 Do'stni taklif qilish", "🎁 Пригласить друга"), callback_data: "invite" }], [{ text: t("📲 Ilova", "📲 Приложение"), url: site + "/?install=1&lang=" + l }], [{ text: t("❓ Qo'llanma", "❓ Инструкция"), callback_data: "help" }, { text: t("🌐 Русский", "🌐 O'zbekcha"), callback_data: t("lang:ru", "lang:uz") }]);
   if (isOwner(env, chat)) rows.push([{ text: "🎨 Rasm yaratish", callback_data: "draw" }, { text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, t("UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", "Добро пожаловать в UNIVERSAL.UZ!\nВыберите нужный раздел.") + (await aiOn(env) ? t("\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing yoki ovozli xabar yuboring.", "\n\n🤖 Со мной можно свободно общаться: просто напишите или отправьте голосовое сообщение.") : ""), rows);
 }
@@ -252,7 +252,7 @@ export async function stats(env) {
       today: await sum("visit", day()), week: await sum("visit", day(6)), confirmToday: await sum("confirm", day()), confirmAll: await sum("confirm", ""),
       users: (await all(env, "SELECT COUNT(*) AS n FROM users"))[0].n, orders: o.n, sales: o.sum,
     },
-    users: await all(env, "SELECT u.id,u.name,u.username,u.first,u.seen,(SELECT COUNT(*) FROM users f WHERE f.ref=u.id) AS invited,(SELECT COUNT(*) FROM orders o WHERE o.tg=u.id) AS orders FROM users u ORDER BY u.seen DESC LIMIT 200"),
+    users: await all(env, "SELECT u.id,u.name,u.username,u.first,u.seen,(SELECT COUNT(*) FROM users f WHERE f.ref=u.id AND COALESCE(f.ok,1)=1) AS invited,(SELECT COUNT(*) FROM orders o WHERE o.tg=u.id) AS orders FROM users u ORDER BY u.seen DESC LIMIT 200"),
   };
 }
 // Bugungi natijalar (Toshkent vaqti) egasiga yuboriladi.
@@ -277,6 +277,26 @@ export async function dailyReport(env) {
   if (!(await run(env, "INSERT OR IGNORE INTO seeds(k) VALUES(?)", k)).meta.changes) return;
   if (!await report(env)) await run(env, "DELETE FROM seeds WHERE k=?", k);
 }
+// Taklif tanlovi: sovrin, maqsad va boshlanish vaqti.
+export const contestInfo = async env => (await all(env, "SELECT goal,prize,since FROM contest WHERE id=1"))[0] || {};
+const invited = async (env, id, since) => (await all(env, "SELECT COUNT(*) AS n FROM users WHERE ref=? AND COALESCE(ok,1)=1 AND first>=?", id, since || 0))[0].n;
+export async function leaders(env, max = 10) {
+  const c = await contestInfo(env);
+  return all(env, "SELECT u.name AS name, u.username AS username, COUNT(*) AS n FROM users f JOIN users u ON u.id=f.ref WHERE COALESCE(f.ok,1)=1 AND f.first>=? GROUP BY u.id ORDER BY n DESC LIMIT ?", c.since || 0, max);
+}
+// Taklif qilingan do'st botga kirib, majburiy obunadan o'tgach bir marta hisoblanadi.
+async function credit(env, from) {
+  if (!(await run(env, "UPDATE users SET ok=1 WHERE id=? AND ok=0", from.id)).meta.changes) return;
+  const ref = (await all(env, "SELECT ref FROM users WHERE id=?", from.id))[0]?.ref;
+  if (!ref) return;
+  const c = await contestInfo(env), n = await invited(env, ref, c.since), l = await langOf(env, ref), t = pick(l);
+  await say(env, ref, t("🎉 Havolangiz orqali yangi do'st qo'shildi! Jami: " + n + (c.goal ? " / " + c.goal : ""), "🎉 По вашей ссылке пришёл новый друг! Всего: " + n + (c.goal ? " / " + c.goal : "")));
+  if (!c.goal || n < c.goal || !(await run(env, "INSERT OR IGNORE INTO seeds(k) VALUES(?)", "win-" + c.since + "-" + ref)).meta.changes) return;
+  await say(env, ref, t("🏆 Tabriklaymiz! Siz " + c.goal + " ta do'st taklif qildingiz. Sovrin: " + c.prize + "\nTez orada siz bilan bog'lanamiz.", "🏆 Поздравляем! Вы пригласили " + c.goal + " друзей. Приз: " + c.prize + "\nМы скоро свяжемся с вами."));
+  const w = (await all(env, "SELECT name,username FROM users WHERE id=?", ref))[0];
+  const owner = String(env.TELEGRAM_CHAT_ID || "").trim();
+  if (owner) await say(env, owner, "🏆 G'olib: " + w?.name + (w?.username ? " (@" + w.username + ")" : "") + "\nID: " + ref + "\nTaklif qilgani: " + n + " ta\nSovrin: " + c.prize + "\n\nSovrin berishdan oldin akkauntlar haqiqiyligini tekshiring.");
+}
 // Har bir foydalanuvchining shaxsiy taklif havolasi.
 async function invite(env, chat, site, l) {
   const t = pick(l);
@@ -284,8 +304,14 @@ async function invite(env, chat, site, l) {
   try { bot = (await (await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/getMe", { method: "POST" })).json()).result?.username || ""; } catch {}
   if (!bot) return say(env, chat, t("Havolani hozir olib bo'lmadi. Birozdan keyin urinib ko'ring.", "Не удалось получить ссылку. Попробуйте чуть позже."));
   const link = "https://t.me/" + bot + "?start=ref_" + chat;
-  const n = (await all(env, "SELECT COUNT(*) AS n FROM users WHERE ref=?", chat))[0].n;
-  await say(env, chat, t("🎁 Do'stlaringizni taklif qiling!\n\nSizning havolangiz:\n", "🎁 Приглашайте друзей!\n\nВаша ссылка:\n") + link + t("\n\nSiz orqali qo'shilganlar: " + n + " ta", "\n\nПрисоединились по вашей ссылке: " + n),
+  const c = await contestInfo(env), n = await invited(env, chat, c.since);
+  let extra = "";
+  if (c.goal) {
+    const top = await leaders(env, 5);
+    extra = t("\n\n🏆 Tanlov: " + c.prize + "\nMaqsad: " + c.goal + " ta do'st. " + (n >= c.goal ? "Siz maqsadga yetdingiz! 🎉" : "Yana " + (c.goal - n) + " ta qoldi."), "\n\n🏆 Конкурс: " + c.prize + "\nЦель: " + c.goal + " друзей. " + (n >= c.goal ? "Вы достигли цели! 🎉" : "Осталось: " + (c.goal - n)))
+      + (top.length ? t("\n\nEng faollar:\n", "\n\nЛидеры:\n") + top.map((u, i) => (i + 1) + ". " + u.name.split(" ")[0] + " — " + u.n).join("\n") : "");
+  }
+  await say(env, chat, t("🎁 Do'stlaringizni taklif qiling!\n\nSizning havolangiz:\n", "🎁 Приглашайте друзей!\n\nВаша ссылка:\n") + link + t("\n\nSiz orqali qo'shilganlar: " + n + " ta", "\n\nПрисоединились по вашей ссылке: " + n) + extra,
     [[{ text: t("↗️ Do'stlarga yuborish", "↗️ Отправить друзьям"), url: "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent(t("UNIVERSAL.UZ do'koniga taklif qilaman!", "Приглашаю в магазин UNIVERSAL.UZ!")) }]]);
 }
 async function profile(env, chat, from, l) {
@@ -492,13 +518,14 @@ export async function update(env, u, site) {
   const by = !cb && /^\/start ref_(\d{1,15})$/.exec(msg.text || "")?.[1];
   const known = by ? (await all(env, "SELECT 1 FROM users WHERE id=?", from.id)).length : 1;
   await run(env, "INSERT INTO users(id,name,username,first,seen) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=excluded.username, seen=excluded.seen", from.id, fullName(from), from.username || "", now, now);
-  if (!known && Number(by) !== from.id) await run(env, "UPDATE users SET ref=? WHERE id=? AND EXISTS(SELECT 1 FROM users WHERE id=?)", Number(by), from.id, Number(by));
+  if (!known && Number(by) !== from.id) await run(env, "UPDATE users SET ref=?, ok=0 WHERE id=? AND EXISTS(SELECT 1 FROM users WHERE id=?)", Number(by), from.id, Number(by));
   if (kind === "lang") await run(env, "UPDATE users SET lang=? WHERE id=?", a === "ru" ? "ru" : "uz", from.id);
   const l = await langOf(env, from.id, from), t = pick(l);
   const channel = isOwner(env, chat) ? "" : await needsSub(env, from.id);
   // Instagram va YouTube obunasini tekshirib bo'lmaydi, shuning uchun faqat tugma ko'rsatiladi.
   const extra = channel ? (await all(env, "SELECT k,v FROM settings WHERE k IN ('instagram','youtube') AND v<>'' ORDER BY k")).map(s => [{ text: s.k === "instagram" ? t("📸 Instagramga obuna bo'lish", "📸 Подписаться на Instagram") : t("▶️ YouTubega obuna bo'lish", "▶️ Подписаться на YouTube"), url: s.v }]) : [];
   if (channel) return say(env, chat, (kind === "check" ? t("❌ Hali obuna bo'lmagansiz.\n\n", "❌ Вы ещё не подписались.\n\n") : "") + t("Botdan foydalanish uchun kanalimizga obuna bo'ling, so'ng \"Tekshirish\" ni bosing.", "Чтобы пользоваться ботом, подпишитесь на наш канал и нажмите «Проверить»."), [[{ text: t("📢 Kanalga obuna bo'lish", "📢 Подписаться на канал"), url: "https://t.me/" + channel.replace(/^@/, "") }], ...extra, [{ text: t("✅ Tekshirish", "✅ Проверить"), callback_data: "check" }], [{ text: t("🌐 Русский", "🌐 O'zbekcha"), callback_data: t("lang:ru", "lang:uz") }]]);
+  await credit(env, from);
   if (kind === "til" || (!cb && cmd === "/til")) return say(env, chat, "Tilni tanlang / Выберите язык:", [[{ text: "🇺🇿 O'zbekcha", callback_data: "lang:uz" }, { text: "🇷🇺 Русский", callback_data: "lang:ru" }]]);
   if (kind === "me" || (!cb && cmd === "/profil")) return profile(env, chat, from, l);
   if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat, l);

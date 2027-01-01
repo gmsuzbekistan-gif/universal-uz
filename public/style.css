@@ -6,7 +6,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-app
 header{position:sticky;top:0;background:#4a1fc9;color:#fff;padding-block:12px;z-index:2;box-shadow:0 2px 12px #0002}
 .top,.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 h1{font-size:21px;font-weight:900;letter-spacing:-.02em;margin:0 auto 0 0}h1 b{color:var(--sun)}
-h2{margin:0;font-size:19px}a{color:var(--accent)}header a{color:#fff}
+.brand{width:28px;height:28px;vertical-align:-7px;margin-right:6px}.getapp{display:flex;align-items:center;gap:10px;justify-content:center;width:100%;margin-top:12px;font-weight:700}.getapp[hidden]{display:none}.getapp img{width:32px;height:32px}.appicon{width:96px;height:96px;margin:auto}h2{margin:0;font-size:19px}a{color:var(--accent)}header a{color:#fff}
 button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 14px;max-width:100%}
 button{cursor:pointer;font-weight:600}
 button.main,a.buy{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -83,3 +83,4 @@ input.check{width:auto;margin-right:8px}
 .review{border-bottom:1px solid var(--line);padding-bottom:8px;overflow-wrap:anywhere}.review b{margin-right:8px}.stars{color:#e8a400;letter-spacing:1px}
 .card button.more+.sm{margin-top:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px}.bar .sort{margin:0}#langBtn{font-size:13px;white-space:nowrap}
+@media (max-width:400px){header h1{font-size:15px}.brand{width:22px;height:22px;margin-right:4px;vertical-align:-5px}header .top{gap:6px}header button{padding:7px 8px}}

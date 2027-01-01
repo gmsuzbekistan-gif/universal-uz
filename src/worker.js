@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport, contestInfo, leaders } from "./bot.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -36,6 +36,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS hits(k TEXT, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
   POSTS_SCHEMA,
+  "CREATE TABLE IF NOT EXISTS contest(id INTEGER PRIMARY KEY, goal INTEGER, prize TEXT, since INTEGER)",
 ];
 let ready = false;
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
@@ -168,7 +169,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), contest: await contestInfo(env), leaders: await leaders(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   if (route === "GET /api/admin/posts") return { posts: await listPosts(env) };
   if (route === "GET /api/admin/post") return { post: await getPost(env, Number(url.searchParams.get("id")) || 0) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : url.pathname.startsWith("/api/admin/post") ? 1.5e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
@@ -183,6 +184,15 @@ async function api(req, env, ctx, url, ip) {
     return stepPost(env, Number(b.id) || 0);
   } else if (route === "POST /api/admin/post/delete") {
     await deletePost(env, Number(b.id) || 0, !!b.channel);
+  } else if (route === "POST /api/admin/contest") {
+    const prize = String(b.prize || "").trim(), goal = Number(b.goal);
+    if (!prize && !b.goal) await run(env, "DELETE FROM contest");
+    else {
+      if (!prize || prize.length > 200) throw new Bad("Sovrinni yozing (200 belgigacha).");
+      if (!Number.isInteger(goal) || goal < 1 || goal > 10000) throw new Bad("Do'stlar sonini 1 dan 10000 gacha yozing.");
+      const old = await contestInfo(env);
+      await run(env, "INSERT INTO contest(id,goal,prize,since) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET goal=excluded.goal, prize=excluded.prize, since=excluded.since", goal, prize, b.restart || !old.goal ? Date.now() : old.since);
+    }
   } else if (route === "POST /api/admin/ai") {
     const info = String(b.info || "").trim();
     if (info.length > 1500) throw new Bad("Ma'lumot 1500 belgidan oshmasin.");
@@ -295,6 +305,7 @@ export default {
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN iprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN yprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN must INTEGER DEFAULT 0").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE users ADD COLUMN ok INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN auto INTEGER DEFAULT 1").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ref INTEGER").run().catch(() => {});

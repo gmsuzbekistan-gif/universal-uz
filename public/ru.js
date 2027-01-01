@@ -1,6 +1,11 @@
 // Rus tili lug'ati. Kalit — o'zbekcha matn.
 const RU = {
  "E'lon berish": "Продать",
+ "📲 Ilovani o'rnatish": "📲 Установить приложение",
+ "Ilovani o'rnatish": "Установить приложение",
+ "Saytni Chrome brauzerida oching.": "Откройте сайт в браузере Chrome.",
+ "Yuqoridagi ⋮ tugmasini bosing.": "Нажмите ⋮ вверху.",
+ "\"Ilovani o'rnatish\" yoki \"Bosh ekranga qo'shish\" ni tanlang.": "Выберите «Установить приложение» или «Добавить на главный экран».",
  "Savat (0)": "Корзина (0)",
  "Savat": "Корзина",
  "Mahsulot qidirish": "Поиск товаров",

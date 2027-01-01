@@ -31,6 +31,8 @@ async function load() {
   }));
   $("clicks").replaceChildren(...d.clicks.map((p, i) => { const c = el("div", "item"); c.append(el("b", null, (i + 1) + ". " + p.name), el("div", "sm", "7 kunda: " + p.week + " · jami: " + p.total)); return c; }));
   if (!d.clicks.length) $("clicks").append(empty("Hali bosish yo'q. Sanash bugundan boshlandi."));
+  if (!$("contest").contains(document.activeElement)) { $("contest").elements.prize.value = d.contest.prize || ""; $("contest").elements.goal.value = d.contest.goal || ""; }
+  $("leaders").replaceChildren(...d.leaders.map((u, i) => { const c = el("div", "item"); c.append(el("b", null, (i + 1) + ". " + u.name), el("div", "sm", (u.username ? "@" + u.username + " · " : "") + u.n + " ta do'st")); return c; }));
   data = d;
   badge("orders", d.orders.filter(o => !o.status).length);
   badge("goods", d.products.filter(p => !p.approved).length);
@@ -284,6 +286,10 @@ $("bannerDel").onclick = () => confirm("Banner o'chirilsinmi?") && saveBanner(as
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
 $("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
 $("adpay").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/adpay", Object.fromEntries(new FormData($("adpay")))), "admsg")) $("admsg").textContent = "Saqlandi."; };
+$("contest").onsubmit = async e => {
+  e.preventDefault();
+  if (await act(async () => { await send("/api/admin/contest", Object.fromEntries(new FormData($("contest")))); await load(); }, "comsg")) { $("comsg").textContent = "Saqlandi."; $("contest").elements.restart.checked = false; }
+};
 $("chanForm").onsubmit = async e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData($("chanForm")));
