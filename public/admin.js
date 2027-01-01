@@ -313,10 +313,11 @@ $("translate").onclick = async () => {
 $("form").onsubmit = async e => {
   e.preventDefault();
   let saved, d;
+  const f = () => $("file").files[0];
   const tell = $("tell").checked;
   const ok = await act(async () => {
-    d = Object.fromEntries(new FormData($("form"))), f = $("file").files[0];
-    d.img = f ? await shrink(f) : editing?.img || "";
+    d = Object.fromEntries(new FormData($("form")));
+    d.img = f() ? await shrink(f()) : editing?.img || "";
     if (editing) d.id = editing.id;
     const files = [...$("more").files];
     if (files.length > 4) throw new Error("Qo'shimcha rasm 4 tadan oshmasin.");

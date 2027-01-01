@@ -44,7 +44,7 @@ export function photo(env, chat, img, caption, markup) {
 const say = (env, chat, text, rows) => tg(env, "sendMessage", { chat_id: chat, text, ...(rows && { reply_markup: { inline_keyboard: rows } }) });
 
 export const orderText = (o, l) => [(l === "ru" ? "Заказ №" : "Buyurtma №") + o.id + " · " + (l === "ru" ? STAT_RU : STAT)[o.status || 0], o.name + ", " + o.phone, o.addr,
-  ...JSON.parse(o.items).map(i => i.name + " × " + i.k), (l === "ru" ? "Итого: " : "Jami: ") + som(o.total, l)].join("\n");
+  ...JSON.parse(o.items).map(i => i.name + " × " + i.k), (l === "ru" ? "Итого: " : "Jami: ") + som(o.total, l)].join("\n").slice(0, 4000);
 export const orderButtons = id => [[1, "🚚 Yuborildi"], [2, "✅ Yakunlandi"], [3, "❌ Bekor"]].map(([s, t]) => ({ text: t, callback_data: "s:" + id + ":" + s }));
 
 // Yangi reklama taklifi egasiga chek va "Tasdiqlash / Rad etish" tugmalari bilan boradi.
@@ -173,7 +173,7 @@ export async function setup(env, site) {
 const GUIDE = "https://assets.vidiq.com/compositions/ff5839db-109c-457f-b711-34f79ec9c8c6/m2skzirplfzkcez6dq0xjbag.mp4";
 async function guide(env, chat, site, l) {
   const text = (l === "ru"
-    ? ["❓ Как сделать заказ?", "", "1. Выберите товар или найдите его по названию.", "2. Нажмите «Заказать» и подтвердите.", "3. Если у товара есть кнопка «В корзину»: откройте корзину, напишите имя, телефон и адрес.", "4. Хотите продать товар? Нажмите «Подать объявление».", "", "Видео на узбекском языке."]
+    ? ["❓ Как сделать заказ?", "", "1. Выберите товар или найдите его по названию.", "2. Нажмите «Заказать» и подтвердите.", "3. Если у товара есть кнопка «В корзину»: откройте корзину, напишите имя, телефон и адрес.", "4. Хотите продать товар? Нажмите «Продать».", "", "Видео на узбекском языке."]
     : ["❓ Qanday buyurtma beriladi?", "", "1. Mahsulotni tanlang yoki qidiruvga nomini yozing.", "2. \"Buyurtma berish\" tugmasini bosib, tasdiqlang.", "3. \"Savatga\" tugmasi bor mahsulotlarda: Savatni oching, ism, telefon va manzilni yozib yuboring.", "4. Mahsulot sotmoqchi bo'lsangiz, \"E'lon berish\" tugmasini bosing."]).join("\n");
   const markup = { inline_keyboard: [[shopButton(site, l)]] };
   if (await tg(env, "sendVideo", { chat_id: chat, video: GUIDE, caption: text, reply_markup: markup })) return;

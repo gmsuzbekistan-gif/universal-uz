@@ -38,6 +38,8 @@ const SCHEMA = [
   POSTS_SCHEMA,
   "CREATE TABLE IF NOT EXISTS contest(id INTEGER PRIMARY KEY, goal INTEGER, prize TEXT, since INTEGER)",
 ];
+// Yangi mahsulot raqami: mavjud va avval o'chirilganlarning eng kattasidan keyingisi.
+const NEXT_ID = "(SELECT MAX(COALESCE((SELECT MAX(id) FROM products),0), COALESCE((SELECT MAX(CAST(SUBSTR(k,5) AS INTEGER)) FROM seeds WHERE k LIKE 'del-%'),0))+1)";
 let ready = false;
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
@@ -96,6 +98,12 @@ async function api(req, env, ctx, url, ip) {
     if (!img) throw new Bad("Topilmadi.", 404);
     return new Response(Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0)), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
   }
+  const main = req.method === "GET" && url.pathname.match(/^\/api\/img\/(\d{1,12})$/);
+  if (main) {
+    const img = (await all(env, "SELECT img FROM products WHERE id=? AND approved=1", Number(main[1])))[0]?.img;
+    if (!img) throw new Bad("Topilmadi.", 404);
+    return new Response(Uint8Array.from(atob(img.split(",")[1]), c => c.charCodeAt(0)), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
+  }
   if (route === "GET /api/reviews") return { reviews: await all(env, "SELECT name,stars,text,t FROM reviews WHERE pid=? AND ok=1 ORDER BY id DESC LIMIT 30", Number(url.searchParams.get("p")) || 0) };
   if (route === "POST /api/reviews") {
     await limit(env, "v" + ip, 5, 3600e3);
@@ -129,7 +137,7 @@ async function api(req, env, ctx, url, ip) {
     return new Response(null, { status: 302, headers: { location: p?.url ? new URL(p.url).href : url.origin + "/", "cache-control": "no-store" } });
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, await all(env, "SELECT id,name,price,oldprice,cat,seller,img,url,descr,name_ru,descr_ru FROM products WHERE approved=1 ORDER BY id DESC")) };
+  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -163,7 +171,7 @@ async function api(req, env, ctx, url, ip) {
     const chek = typeof b.chek === "string" ? b.chek : "";
     if (chek && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(chek)) throw new Bad("Chek rasmi juda katta yoki noto'g'ri.");
     if (ad && !chek) throw new Bad("To'lov chekining rasmini yuklang.");
-    const r = await run(env, "INSERT INTO products(name,price,cat,seller,img,approved,chek,place) VALUES(?,?,?,?,?,0,?,?)", ...f, chek, place);
+    const r = await run(env, "INSERT INTO products(id,name,price,cat,seller,img,approved,chek,place) VALUES(" + NEXT_ID + ",?,?,?,?,?,0,?,?)", ...f, chek, place);
     ctx.waitUntil(adOffer(env, { id: r.meta.last_row_id, name: f[0], price: f[1], cat: f[2], seller: f[3], img: f[4], chek, fee, place }).catch(e => console.error(e)));
     return { ok: true };
   }
@@ -266,7 +274,7 @@ async function api(req, env, ctx, url, ip) {
       // Kutayotgan so'rov tanlangan joyga chiqariladi.
       if (old === 0 && (await publishAd(env, Number(b.id), url.origin))?.failed) throw new Bad("Kanalga chiqmadi. Bot kanalda admin ekanini tekshiring.");
     }
-    else b.id = (await run(env, "INSERT INTO products(name,price,cat,seller,img,url,descr,oldprice,approved) VALUES(?,?,?,?,?,?,?,?,1)", ...f, was)).meta.last_row_id, b.fresh = true;
+    else b.id = (await run(env, "INSERT INTO products(id,name,price,cat,seller,img,url,descr,oldprice,approved) VALUES(" + NEXT_ID + ",?,?,?,?,?,?,?,?,1)", ...f, was)).meta.last_row_id, b.fresh = true;
     await run(env, "UPDATE products SET name_ru=?, descr_ru=? WHERE id=?", nameRu, descrRu, Number(b.id));
     // Yangi rasmlar tanlansa, eskilarining o'rniga yoziladi.
     if (more.length || b.clearPics) await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id));
@@ -276,6 +284,8 @@ async function api(req, env, ctx, url, ip) {
   } else if (route === "POST /api/admin/delete") {
     await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id) || 0);
     await run(env, "DELETE FROM reviews WHERE pid=?", Number(b.id) || 0);
+    await run(env, "INSERT OR IGNORE INTO seeds(k) VALUES(?)", "del-" + (Number(b.id) || 0));
+    await run(env, "DELETE FROM stats WHERE k=?", "p:" + (Number(b.id) || 0));
     await run(env, "DELETE FROM products WHERE id=?", Number(b.id) || 0);
   } else if (route === "POST /api/admin/status") {
     if (![0, 1, 2, 3].includes(b.status)) throw new Bad("Holat noto'g'ri.");
