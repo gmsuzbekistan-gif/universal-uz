@@ -217,6 +217,11 @@ async function api(req, env, ctx, url, ip) {
     const r = await makeImage(env, text(b.prompt, 500));
     if (r.error) throw new Bad(r.error);
     return r;
+  } else if (route === "POST /api/admin/fill") {
+    // Faqat rasmi yo'q mahsulotga yoziladi: egasi qo'ygan rasm ustidan yozilmaydi.
+    const img = String(b.img || "");
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
+    await run(env, "UPDATE products SET img=? WHERE id=? AND COALESCE(img,'')=''", img, Number(b.id) || 0);
   } else if (route === "POST /api/admin/review") {
     if (b.remove) await run(env, "DELETE FROM reviews WHERE id=?", Number(b.id) || 0);
     else await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(b.id) || 0);

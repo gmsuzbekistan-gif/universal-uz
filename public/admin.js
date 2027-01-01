@@ -82,7 +82,38 @@ function drawOrders() {
   }));
   if (!list.length) $("orders").append(empty("Bu yerda buyurtma yo'q."));
 }
+// Rasmi yo'q mahsulotlarga AI rasm chizadi; rasmga "namuna" deb yozib qo'yiladi.
+const noImage = () => data.products.filter(p => p.approved === 1 && !p.img);
+async function sample(src) {
+  const bytes = Uint8Array.from(atob(src.split(",")[1]), c => c.charCodeAt(0));
+  const img = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" })), c = document.createElement("canvas");
+  c.width = c.height = 600;
+  const x = c.getContext("2d");
+  x.drawImage(img, 0, 0, 600, 600);
+  x.fillStyle = "rgba(0,0,0,.65)"; x.fillRect(0, 558, 600, 42);
+  x.fillStyle = "#fff"; x.font = "600 22px sans-serif"; x.textAlign = "center"; x.fillText("Namuna rasm (AI) · haqiqiy ko'rinishi farq qilishi mumkin", 300, 586, 580);
+  return c.toDataURL("image/jpeg", 0.8);
+}
+$("fill").onclick = async () => {
+  const list = noImage();
+  if (!confirm(list.length + " ta mahsulotga AI rasm qo'yilsinmi? Rasmda \"namuna\" yozuvi bo'ladi.")) return;
+  $("fill").disabled = true;
+  let n = 0;
+  const ok = await act(async () => {
+    for (const p of list) {
+      $("fillmsg").textContent = "Rasm chizilmoqda: " + (n + 1) + " / " + list.length + " — " + p.name;
+      const { img } = await send("/api/admin/image", { prompt: ("Internet do'kon uchun mahsulot surati, oq fonda, matnsiz: " + p.name + ". " + (p.descr || "")).slice(0, 500) });
+      await send("/api/admin/fill", { id: p.id, img: await sample(img) });
+      n++;
+    }
+  }, "fillmsg");
+  const error = $("fillmsg").textContent;
+  await act(load);
+  $("fillmsg").textContent = n + " ta mahsulotga rasm qo'yildi." + (ok ? "" : " " + error);
+  $("fill").disabled = false;
+};
 function drawProducts() {
+  $("fill").hidden = !noImage().length; $("fill").textContent = "🎨 Rasmsiz " + noImage().length + " ta mahsulotga AI rasm qo'yish";
   const q = $("q").value.trim().toLowerCase();
   // Tasdiq kutayotganlar tepada turadi.
   const list = data.products.filter(p => p.name.toLowerCase().includes(q)).sort((a, b) => (a.approved === 0 ? 0 : 1) - (b.approved === 0 ? 0 : 1));
