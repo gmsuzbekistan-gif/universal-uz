@@ -22,13 +22,15 @@ async function load() {
   if (ban.img) $("bannerNow").src = ban.img;
   if (document.activeElement !== $("bannerForm").elements.url) $("bannerForm").elements.url.value = ban.url || "";
   for (const i of $("adpay").querySelectorAll("input")) if (document.activeElement !== i) i.value = d.ad?.[i.name] || "";
-  if (!$("chanForm").contains(document.activeElement)) { $("chanForm").elements.channel.value = d.channel; $("chanForm").elements.must.checked = d.must; }
+  if (!$("chanForm").contains(document.activeElement)) { $("chanForm").elements.channel.value = d.channel; $("chanForm").elements.must.checked = d.must; $("chanForm").elements.auto.checked = d.autopost; }
   if (!$("aiForm").contains(document.activeElement)) { $("aiForm").elements.on.checked = !d.ai.off; $("aiForm").elements.info.value = d.ai.info || ""; }
   $("panel").hidden = false; $("login").hidden = true; $("refresh").hidden = false;
   const s = d.stats, when = t => new Date(t).toLocaleDateString("ru-RU");
   $("stats").replaceChildren(...[["Yangi buyurtmalar", d.orders.filter(o => !o.status).length, "hot"], ["Jami buyurtmalar", s.orders], ["Yakunlangan savdo", som(s.sales), "wide"], ["Bugungi tashriflar", s.today], ["7 kunlik tashriflar", s.week], ["Bot foydalanuvchilari", s.users], ["Havolaga o'tish: bugun", s.confirmToday], ["Havolaga o'tish: jami", s.confirmAll]].map(([name, v, kind]) => {
     const c = el("div", "stat " + (kind || "")); c.append(el("small", null, name), el("b", null, String(v))); return c;
   }));
+  $("clicks").replaceChildren(...d.clicks.map((p, i) => { const c = el("div", "item"); c.append(el("b", null, (i + 1) + ". " + p.name), el("div", "sm", "7 kunda: " + p.week + " · jami: " + p.total)); return c; }));
+  if (!d.clicks.length) $("clicks").append(empty("Hali bosish yo'q. Sanash bugundan boshlandi."));
   data = d;
   badge("orders", d.orders.filter(o => !o.status).length);
   badge("goods", d.products.filter(p => !p.approved).length);

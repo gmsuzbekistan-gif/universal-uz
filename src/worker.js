@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport } from "./bot.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -111,8 +111,21 @@ async function api(req, env, ctx, url, ip) {
   if (route === "GET /api/banner") return (await all(env, "SELECT img,url FROM banner WHERE id=1"))[0] || {};
   if (route === "POST /api/click") {
     await limit(env, "c" + ip, 30, 3600e3);
+    const b = await body(req, 200).catch(() => ({}));
     await bump(env, "confirm");
+    const p = (await all(env, "SELECT id FROM products WHERE id=? AND approved=1", Number(b.id) || 0))[0];
+    if (p) await bump(env, "p:" + p.id);
     return { ok: true };
+  }
+  // Bot va kanaldagi tugmalar shu yerdan o'tadi: bosish sanaladi, so'ng buyurtma havolasi ochiladi.
+  const go = req.method === "GET" && url.pathname.match(/^\/api\/go\/(\d{1,12})$/);
+  if (go) {
+    const p = (await all(env, "SELECT id,url FROM products WHERE id=? AND approved IN (1,2)", Number(go[1])))[0];
+    // Bir manzildan takroriy bosishlar sanalmaydi, lekin havola baribir ochiladi.
+    if (p?.url && await count(env, "c" + ip, 3600e3) < 30) {
+      await hit(env, "c" + ip); await bump(env, "confirm"); await bump(env, "p:" + p.id);
+    }
+    return new Response(null, { status: 302, headers: { location: p?.url ? new URL(p.url).href : url.origin + "/", "cache-control": "no-store" } });
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
   if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, await all(env, "SELECT id,name,price,oldprice,cat,seller,img,url,descr,name_ru,descr_ru FROM products WHERE approved=1 ORDER BY id DESC")) };
@@ -155,7 +168,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   if (route === "GET /api/admin/posts") return { posts: await listPosts(env) };
   if (route === "GET /api/admin/post") return { post: await getPost(env, Number(url.searchParams.get("id")) || 0) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : url.pathname.startsWith("/api/admin/post") ? 1.5e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
@@ -208,6 +221,7 @@ async function api(req, env, ctx, url, ip) {
       if (env.TELEGRAM_BOT_TOKEN && !await tg(env, "getChatAdministrators", { chat_id: chan })) throw new Bad("Kanal topilmadi yoki bot unda administrator emas. Avval botni kanalga admin qilib qo'shing.");
     }
     await run(env, "INSERT INTO chan(id,name,must) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, must=excluded.must", chan, must);
+    await run(env, "UPDATE chan SET auto=? WHERE id=1", b.auto ? 1 : 0);
   } else if (route === "POST /api/admin/adpay") {
     const extra = ["cprice", "iprice", "yprice"].map(k => b[k] ? Number(b[k]) : null);
     if (extra.some(v => v !== null && (!Number.isSafeInteger(v) || v < 1 || v > 1e9))) throw new Bad("Reklama narxini tekshiring.");
@@ -247,7 +261,7 @@ async function api(req, env, ctx, url, ip) {
     // Yangi rasmlar tanlansa, eskilarining o'rniga yoziladi.
     if (more.length || b.clearPics) await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id));
     for (const img of more) await run(env, "INSERT INTO pics(pid,img) VALUES(?,?)", Number(b.id), img);
-    if (b.fresh) ctx.waitUntil(postChannel(env, { name: f[0], price: f[1], img: f[4], descr: f[6], oldprice: was }, f[5] || url.origin));
+    if (b.fresh && (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0) ctx.waitUntil(postChannel(env, { name: f[0], price: f[1], img: f[4], descr: f[6], oldprice: was }, url.origin + (f[5] ? "/api/go/" + b.id : "/?p=" + b.id)));
     return { ok: true, id: Number(b.id) };
   } else if (route === "POST /api/admin/delete") {
     await run(env, "DELETE FROM pics WHERE pid=?", Number(b.id) || 0);
@@ -263,6 +277,7 @@ async function api(req, env, ctx, url, ip) {
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(duePosts(env).catch(e => console.error(e)));
+    ctx.waitUntil(dailyReport(env).catch(e => console.error(e)));
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -280,6 +295,7 @@ export default {
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN iprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE adpay ADD COLUMN yprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN must INTEGER DEFAULT 0").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE chan ADD COLUMN auto INTEGER DEFAULT 1").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ref INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN lang TEXT").run().catch(() => {});

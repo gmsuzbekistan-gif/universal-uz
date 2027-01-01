@@ -109,8 +109,9 @@ export async function channelName(env) {
 export async function postChannel(env, p, link) {
   const chat = await channelName(env);
   if (!chat) return false;
-  const text = [p.name, cost(p), p.descr || null, p.seller ? "👤 " + p.seller : null, "🛒 " + link].filter(Boolean).join("\n");
-  return p.img ? photo(env, chat, p.img, text) : tg(env, "sendMessage", { chat_id: chat, text });
+  const text = [p.name, cost(p), p.descr || null, p.seller ? "👤 " + p.seller : null].filter(Boolean).join("\n");
+  const markup = { inline_keyboard: [[{ text: "🛒 Buyurtma berish", url: link }]] };
+  return p.img ? photo(env, chat, p.img, text, markup) : tg(env, "sendMessage", { chat_id: chat, text, reply_markup: markup });
 }
 export const PLACES = { site: "Sayt", channel: "Telegram kanal", instagram: "Instagram", youtube: "YouTube" };
 export const places = v => (v === "both" ? "site,channel" : v || "site").split(",").filter(k => PLACES[k]);
@@ -121,7 +122,7 @@ export async function publishAd(env, id, site) {
   const p = (await all(env, "SELECT * FROM products WHERE id=? AND approved=0", id))[0];
   if (!p) return null;
   const want = places(p.place), link = p.url || site;
-  const sent = want.includes("channel") && !!await postChannel(env, p, link);
+  const sent = want.includes("channel") && !!await postChannel(env, p, p.url ? site + "/api/go/" + id : site);
   if (want.includes("channel") && !sent && want.length === 1) return { p, failed: true };
   await run(env, "UPDATE products SET approved=? WHERE id=? AND approved=0", want.includes("site") ? 1 : 2, id);
   const manual = want.filter(k => k === "instagram" || k === "youtube");
@@ -214,11 +215,11 @@ async function product(env, chat, id, site, l) {
   await say(env, chat, text, markup.inline_keyboard);
 }
 // Havolaga o'tishdan oldin xaridor tasdiqlaydi yoki bekor qiladi.
-async function confirmOrder(env, chat, id, l) {
+async function confirmOrder(env, chat, id, site, l) {
   const t = pick(l);
   const row = (await all(env, "SELECT name,name_ru,price,url FROM products WHERE id=? AND approved=1", id))[0], p = row && local(row, l);
   if (!p?.url) return say(env, chat, t("Bu mahsulot endi mavjud emas.", "Этого товара больше нет."));
-  await say(env, chat, t("Buyurtmani tasdiqlaysizmi?", "Подтверждаете заказ?") + "\n\n" + p.name + "\n" + som(p.price, l), [[{ text: t("✅ Tasdiqlash", "✅ Подтвердить"), url: p.url }], [{ text: t("❌ Bekor qilish", "❌ Отменить"), callback_data: "x" }]]);
+  await say(env, chat, t("Buyurtmani tasdiqlaysizmi?", "Подтверждаете заказ?") + "\n\n" + p.name + "\n" + som(p.price, l), [[{ text: t("✅ Tasdiqlash", "✅ Подтвердить"), url: site + "/api/go/" + id }], [{ text: t("❌ Bekor qilish", "❌ Отменить"), callback_data: "x" }]]);
 }
 async function myOrders(env, chat, l) {
   const list = await all(env, "SELECT * FROM orders WHERE tg=? ORDER BY id DESC LIMIT 5", chat);
@@ -235,7 +236,7 @@ async function admin(env, chat, site) {
   const o = (await all(env, "SELECT SUM(status=0) AS new, COUNT(*) AS n, SUM(CASE WHEN status=2 THEN total ELSE 0 END) AS sum FROM orders"))[0];
   const p = (await all(env, "SELECT SUM(approved=1) AS n, SUM(approved=0) AS wait FROM products"))[0];
   await say(env, chat, ["⚙️ Boshqaruv", "Yangi buyurtmalar: " + (o.new || 0), "Jami buyurtmalar: " + o.n, "Yakunlangan savdo: " + som(o.sum || 0), "Mahsulotlar: " + (p.n || 0), "Majburiy obuna: " + ((await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must ? "yoqilgan (sizga qo'llanmaydi)" : "o'chirilgan"), "Bot foydalanuvchilari: " + s.users, "Saytga bugungi tashriflar: " + s.today, "7 kunlik tashriflar: " + s.week, "Tasdiq kutayotgan so'rovlar: " + (p.wait || 0)].join("\n"),
-    [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "👥 Obunachilar", callback_data: "users" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
+    [[{ text: "📋 Yangi buyurtmalar", callback_data: "new" }], [{ text: "📊 Bugungi hisobot", callback_data: "report" }], [{ text: "👥 Obunachilar", callback_data: "users" }], [{ text: "🧰 To'liq panel (mahsulot qo'shish)", web_app: { url: site + "/admin" } }]]);
 }
 
 // Kun Toshkent vaqti (UTC+5) bo'yicha hisoblanadi.
@@ -253,6 +254,28 @@ export async function stats(env) {
     },
     users: await all(env, "SELECT u.id,u.name,u.username,u.first,u.seen,(SELECT COUNT(*) FROM users f WHERE f.ref=u.id) AS invited,(SELECT COUNT(*) FROM orders o WHERE o.tg=u.id) AS orders FROM users u ORDER BY u.seen DESC LIMIT 200"),
   };
+}
+// Bugungi natijalar (Toshkent vaqti) egasiga yuboriladi.
+export async function report(env) {
+  const owner = String(env.TELEGRAM_CHAT_ID || "").trim();
+  if (!owner) return false;
+  const today = day(), from = Date.parse(today + "T00:00:00+05:00");
+  const one = async (sql, ...a) => (await all(env, sql, ...a))[0];
+  const count = async k => (await one("SELECT COALESCE(SUM(n),0) AS n FROM stats WHERE k=? AND day=?", k, today)).n;
+  const users = (await one("SELECT COUNT(*) AS n FROM users")).n, fresh = (await one("SELECT COUNT(*) AS n FROM users WHERE first>=?", from)).n;
+  const o = await one("SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS sum FROM orders WHERE created>=?", from);
+  const top = await all(env, "SELECT p.name AS name, s.n AS n FROM stats s JOIN products p ON s.k='p:'||p.id WHERE s.day=? ORDER BY s.n DESC LIMIT 5", today);
+  return say(env, owner, ["🌅 Kunlik hisobot · " + today.split("-").reverse().join("."), "",
+    "👥 Yangi obunachilar: " + fresh + " (jami " + users + ")", "👀 Saytga tashriflar: " + await count("visit"),
+    "🛒 Buyurtma havolasiga o'tishlar: " + await count("confirm"), "📦 Saytdagi buyurtmalar: " + o.n + (o.n ? " (" + som(o.sum) + ")" : ""),
+    ...(top.length ? ["", "🔥 Eng ko'p bosilganlar:", ...top.map((p, i) => (i + 1) + ". " + p.name + " — " + p.n)] : [])].join("\n"));
+}
+// Cron har daqiqada chaqiradi; hisobot soat 21:00 dan keyin kuniga bir marta ketadi.
+export async function dailyReport(env) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || new Date(Date.now() + 5 * 3600e3).getUTCHours() < 21) return;
+  const k = "report-" + day();
+  if (!(await run(env, "INSERT OR IGNORE INTO seeds(k) VALUES(?)", k)).meta.changes) return;
+  if (!await report(env)) await run(env, "DELETE FROM seeds WHERE k=?", k);
 }
 // Har bir foydalanuvchining shaxsiy taklif havolasi.
 async function invite(env, chat, site, l) {
@@ -481,7 +504,7 @@ export async function update(env, u, site) {
   if (kind === "cats" || (!cb && cmd === "/katalog")) return categories(env, chat, l);
   if (kind === "c") return category(env, chat, a, Math.max(0, Number(b) || 0), l);
   if (kind === "p") return product(env, chat, Number(a) || 0, site, l);
-  if (kind === "o") return confirmOrder(env, chat, Number(a) || 0, l);
+  if (kind === "o") return confirmOrder(env, chat, Number(a) || 0, site, l);
   if (kind === "x") return tg(env, "editMessageText", { chat_id: chat, message_id: msg.message_id, text: t("❌ Buyurtma bekor qilindi.", "❌ Заказ отменён.") });
   if (kind === "my" || (!cb && cmd === "/buyurtmalar")) return myOrders(env, chat, l);
   if (kind === "contact") return contact(env, chat, l);
@@ -501,9 +524,10 @@ export async function update(env, u, site) {
   }
   if (kind === "help" || (!cb && cmd === "/qollanma")) return guide(env, chat, site, l);
   if (kind === "invite" || (!cb && cmd === "/taklif")) return invite(env, chat, site, l);
-  if (kind === "admin" || kind === "new" || kind === "s" || kind === "users" || kind === "ap" || kind === "rj") {
+  if (kind === "admin" || kind === "report" || kind === "new" || kind === "s" || kind === "users" || kind === "ap" || kind === "rj") {
     if (!isOwner(env, from.id)) return;
     if (kind === "admin") return admin(env, chat, site);
+    if (kind === "report") return report(env);
     if (kind === "users") return subscribers(env, chat);
     if (kind === "ap" || kind === "rj") return decide(env, chat, Number(a) || 0, kind === "ap", site);
     if (kind === "new") {

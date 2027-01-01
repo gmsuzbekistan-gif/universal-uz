@@ -82,7 +82,7 @@ function draw() {
   $("msg").textContent = list.length ? "" : t(products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.");
   drawCart();
 }
-function ask(p) { $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
+function ask(p) { $("okLink").dataset.id = p.id; $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
 // Tavsif kartada 2 qator turadi, "Batafsil" bosilganda ochiladi.
 function more(text) {
   const d = el("div", "sm desc", text), b = btn(t("Batafsil"), () => { b.textContent = t(d.classList.toggle("open") ? "Yopish" : "Batafsil"); }, "more");
@@ -158,7 +158,7 @@ $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(
 $("helpBtn").onclick = () => $("helpD").showModal();
 $("helpD").addEventListener("close", () => $("helpVideo").pause());
 $("sellBtn").onclick = () => { $("smsg").textContent = ""; $("sellD").showModal(); };
-$("okLink").onclick = () => fetch("/api/click", { method: "POST", keepalive: true }).catch(() => {}) && setTimeout(() => $("okD").close(), 0);
+$("okLink").onclick = () => fetch("/api/click", { method: "POST", keepalive: true, body: JSON.stringify({ id: Number($("okLink").dataset.id) }) }).catch(() => {}) && setTimeout(() => $("okD").close(), 0);
 document.querySelectorAll("[data-x]").forEach(b => b.onclick = () => b.closest("dialog").close());
 send("/api/banner").then(d => {
   if (!d.img) return;
