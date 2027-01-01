@@ -413,6 +413,7 @@ export default {
           env.DB.prepare("UPDATE products SET name_ru=?, descr_ru=? WHERE url=? AND COALESCE(name_ru,'')='' AND NOT EXISTS(SELECT 1 FROM seeds WHERE k='ru-1')").bind("Вафельница", "Вкусные вафли теперь у вас дома! 🧇\n✅ Легко чистится\n✅ Антипригарное покрытие\n✅ Быстро нагревается\nДиаметр 10 см, компактная. Доставка: 30 000 сум.", "https://100k.uz/oqim/810320"),
           env.DB.prepare("INSERT OR IGNORE INTO seeds(k) VALUES('ru-1')"),
         ]);
+        await env.DB.prepare("UPDATE products SET name_ru=?, descr_ru=? WHERE url=? AND COALESCE(name_ru,'')=''").bind("Корректор осанки", "Корректор из ABS-пластика и текстиля для поддержки шеи, плеч и осанки.\nДоставка: 30 000 сум (1–3 дня).", "https://100k.uz/oqim/795771").run();
         ready = true;
       }
       const out = item ? await productPage(env, url, Number(item[1])) : map ? await sitemap(env, url) : await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local");
