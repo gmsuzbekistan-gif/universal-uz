@@ -63,7 +63,7 @@ async function send(url, data) {
   if (!r.ok) throw new Error(j.error);
   return j;
 }
-const ICONS = { "Elektronika": "📱", "Kiyim": "👕", "Uy-ro'zg'or": "🏠", "Oziq-ovqat": "🍎", "Go'zallik": "💄", "Bolalar uchun": "🧸", "Qurilish": "🧱", "Avto": "🚗", "Sport": "⚽", "Kitoblar": "📚", "Boshqa": "📦" };
+const ICONS = { "Elektronika": "📱", "Kiyim": "👕", "Uy-ro'zg'or": "🏠", "Oziq-ovqat": "🍎", "Go'zallik": "💄", "Salomatlik": "💊", "Bolalar uchun": "🧸", "Qurilish": "🧱", "Avto": "🚗", "Sport": "⚽", "Kitoblar": "📚", "Boshqa": "📦" };
 const priceBox = p => {
   const box = el("div", "prices");
   if (off(p)) box.append(el("s", "old", som(p.oldprice)));

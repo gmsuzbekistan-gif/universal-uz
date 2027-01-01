@@ -128,7 +128,7 @@ const RU = {
  "Kiyim": "Одежда",
  "Uy-ro'zg'or": "Дом и быт",
  "Oziq-ovqat": "Продукты",
- "Go'zallik": "Красота",
+ "Go'zallik": "Красота", "Salomatlik": "Здоровье",
  "Bolalar uchun": "Для детей",
  "Qurilish": "Стройка",
  "Avto": "Авто",
