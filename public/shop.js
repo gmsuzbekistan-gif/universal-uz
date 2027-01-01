@@ -18,7 +18,7 @@ let products = [], cats = [], cat = "Barchasi", cart = {};
 try { cart = JSON.parse(localStorage.getItem("cart")) || {}; } catch {}
 let fav = [];
 try { fav = JSON.parse(localStorage.getItem("fav")) || []; } catch {}
-const toggleFav = id => { fav = fav.includes(id) ? fav.filter(x => x !== id) : [...fav, id]; try { localStorage.setItem("fav", JSON.stringify(fav)); } catch {} draw(); };
+const toggleFav = id => { fav = fav.includes(id) ? fav.filter(x => x !== id) : [...fav, id]; try { localStorage.setItem("fav", JSON.stringify(fav)); } catch {} draw(); const p = products.find(x => x.id === id); if (p && $("prodD").open) openProduct(p); };
 const FAV = "❤️ Sevimlilar";
 // Ulashilgan havola (?p=ID) ochilsa, o'sha mahsulot birinchi turadi.
 const shared = Number(new URLSearchParams(location.search).get("p")) || 0;
@@ -63,33 +63,66 @@ async function send(url, data) {
   if (!r.ok) throw new Error(j.error);
   return j;
 }
+const ICONS = { "Elektronika": "📱", "Kiyim": "👕", "Uy-ro'zg'or": "🏠", "Oziq-ovqat": "🍎", "Go'zallik": "💄", "Bolalar uchun": "🧸", "Qurilish": "🧱", "Avto": "🚗", "Sport": "⚽", "Kitoblar": "📚", "Boshqa": "📦" };
+const priceBox = p => {
+  const box = el("div", "prices");
+  if (off(p)) box.append(el("s", "old", som(p.oldprice)));
+  box.append(el("div", "price", som(p.price)));
+  return box;
+};
+const buyButton = p => p.soldout ? Object.assign(btn(t("Vaqtincha yo'q"), null, "main"), { disabled: true })
+  : p.url ? btn(t("Buyurtma berish"), () => ask(p), "main")
+  : btn(t("Savatga"), () => { change(p.id, 1); $("prodD").close(); }, "main");
+function card(p) {
+  const box = el("article", "card"), photo = el("div", "photo"), open = btn("", () => openProduct(p), "open");
+  const src = p.img || (p.pics.length ? "/api/pic/" + p.pics[0] : "");
+  open.append(src ? Object.assign(el("img"), { src, alt: "", loading: "lazy" }) : el("div", "pic", p.name[0]), el("span", "name", p.name));
+  const on = fav.includes(p.id), heart = btn(on ? "❤️" : "🤍", () => toggleFav(p.id), "heart");
+  heart.setAttribute("aria-label", t("Sevimlilarga qo'shish")); heart.setAttribute("aria-pressed", on);
+  photo.append(open, heart);
+  if (off(p)) photo.append(el("span", "off", "-" + off(p) + "%"));
+  box.append(photo, el("div", "sm", p.reviews ? "⭐ " + p.rating + " (" + p.reviews + ")" : p.cat ? t(p.cat) : ""), priceBox(p), buyButton(p));
+  return box;
+}
+function openProduct(p) {
+  const pic = p.img || p.pics.length ? gallery(p) : el("div", "pic", p.name[0]);
+  $("prodBody").replaceChildren(pic, priceBox(p), el("b", "big", p.name), tools(p), ...(p.descr ? [el("div", "full", p.descr)] : []), el("div", "sm", p.seller), rate(p), buyButton(p));
+  if (!$("prodD").open) $("prodD").showModal();
+}
+// Turkum, chegirma yoki sevimlilar tanlanadi va ro'yxat boshiga o'tiladi.
+function pick(c) {
+  cat = c; draw();
+  if (c === "Barchasi") scrollTo({ top: 0, behavior: "smooth" });
+  else $("listTitle").scrollIntoView({ behavior: "smooth" });
+}
+function rail(title, list) {
+  const box = el("section", "rail"), row = el("div", "track-row");
+  row.append(...list.slice(0, 10).map(card));
+  box.append(el("h2", "title", title), row);
+  return box;
+}
 function draw() {
-  if (cat === FAV && !products.some(p => fav.includes(p.id))) cat = "Barchasi";
-  $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...(products.some(p => fav.includes(p.id)) ? [FAV] : []), ...cats].map(c => { const b = btn(t(c), () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
   const s = $("q").value.trim().toLowerCase();
+  const count = c => products.filter(p => p.cat === c).length;
+  $("cats").replaceChildren(...[...cats].sort((a, b) => count(b) - count(a)).map(c => {
+    const b = btn("", () => pick(cat === c ? "Barchasi" : c));
+    b.append(el("i", null, ICONS[c] || "📦"), el("span", null, t(c))); b.setAttribute("aria-pressed", c === cat);
+    return b;
+  }));
+  // Mahsulot ko'payganda bosh sahifada alohida qatorlar chiqadi.
+  const front = cat === "Barchasi" && !s && products.length >= 8;
+  $("rails").replaceChildren(...(front && products.some(off) ? [rail(t("🔥 Chegirmalar"), products.filter(off).sort(SORT.sale))] : []), ...(front ? [rail(t("🆕 Yangi mahsulotlar"), products)] : []));
+  $("listTitle").textContent = cat === "Barchasi" ? t("Barcha mahsulotlar") : t(cat);
+  $("chips").replaceChildren(...["Barchasi", ...(products.some(off) ? [SALE] : []), ...(fav.length || cat === FAV ? [FAV] : [])].map(c => { const b = btn(t(c), () => { cat = c; draw(); }); b.setAttribute("aria-pressed", c === cat); return b; }));
   const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : cat === FAV ? fav.includes(p.id) : p.cat === cat)) && (p.name + " " + (p.uz || p.name_ru || "")).toLowerCase().includes(s));
   if (SORT[$("sort").value]) list.sort(SORT[$("sort").value]);
   // Tugagan mahsulotlar oxirida turadi.
   list.sort((a, b) => (a.soldout || 0) - (b.soldout || 0));
-  list.sort((a, b) => (b.id === shared) - (a.id === shared));
-  $("grid").replaceChildren(...list.map(p => {
-    const card = el("article", "card");
-    const pic = p.img || p.pics.length ? gallery(p) : el("div", "pic", p.name[0]);
-    if (p.id === shared) card.classList.add("shared");
-    const price = el("div", "price", som(p.price));
-    if (off(p)) price.append(" ", el("s", "old", som(p.oldprice)), el("span", "off", "-" + off(p) + "%"));
-    card.append(pic, tools(p), price, el("div", null, p.name), rate(p), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.soldout ? Object.assign(btn(t("Vaqtincha yo'q"), null, "main"), { disabled: true }) : p.url ? btn(t("Buyurtma berish"), () => ask(p), "main") : btn(t("Savatga"), () => change(p.id, 1), "main"));
-    return card;
-  }));
-  $("msg").textContent = list.length ? "" : t(products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.");
+  $("grid").replaceChildren(...list.map(card));
+  $("msg").textContent = list.length ? "" : t(!products.length ? "Hozircha mahsulot yo'q." : cat === FAV ? "Sevimlilar bo'sh. Mahsulotdagi 🤍 belgisini bosing." : "Hech narsa topilmadi.");
   drawCart();
 }
-function ask(p) { $("okLink").dataset.id = p.id; $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
-// Tavsif kartada 2 qator turadi, "Batafsil" bosilganda ochiladi.
-function more(text) {
-  const d = el("div", "sm desc", text), b = btn(t("Batafsil"), () => { b.textContent = t(d.classList.toggle("open") ? "Yopish" : "Batafsil"); }, "more");
-  return [d, b];
-}
+function ask(p) { $("prodD").close(); $("okLink").dataset.id = p.id; $("okText").textContent = p.name + " — " + som(p.price); $("okLink").href = p.url; $("okD").showModal(); }
 function change(id, d) { cart[id] = Math.min(100, (cart[id] || 0) + d); if (cart[id] < 1) delete cart[id]; saveCart(); drawCart(); }
 function drawCart() {
   let total = 0, count = 0; const rows = [];
@@ -99,7 +132,7 @@ function drawCart() {
     const r = el("div", "row"); r.append(el("span", null, p.name + " × " + k), btn("−", () => change(p.id, -1)), btn("+", () => change(p.id, 1))); rows.push(r);
   }
   rows.push(el("div", "price", count ? t("Jami: ") + som(total) : t("Savat bo'sh")));
-  $("items").replaceChildren(...rows); $("order").hidden = !count; $("cartBtn").textContent = t("Savat (") + count + ")";
+  $("items").replaceChildren(...rows); $("order").hidden = !count; $("cartBtn").textContent = t("Savat (") + count + ")"; $("navCount").textContent = count; $("navCount").hidden = !count;
 }
 const shrink = async file => {
   if (!file) return "";
@@ -155,6 +188,17 @@ for (const id of ["sellImg", "chek"]) {
 }
 submit($("revForm"), "rmsg", async d => { await send("/api/reviews", { ...d, pid: reviewFor }); return t("Rahmat! Sharhingiz tekshirilgach chiqadi."); });
 $("q").oninput = draw;
+$("navHome").onclick = () => { $("q").value = ""; pick("Barchasi"); };
+$("navFav").onclick = () => pick(FAV);
+$("navCart").onclick = () => $("cartBtn").click();
+$("navCat").onclick = () => {
+  $("catList").replaceChildren(...["Barchasi", ...cats].map(c => {
+    const b = btn("", () => { $("catD").close(); pick(c); }, "line"), n = products.filter(p => c === "Barchasi" || p.cat === c).length;
+    b.append(el("span", null, (ICONS[c] || "🛍") + "  " + t(c)), el("span", "sm", n));
+    return b;
+  }));
+  $("catD").showModal();
+};
 $("sort").onchange = draw;
 $("cartBtn").onclick = () => { $("omsg").textContent = ""; $("cartD").showModal(); };
 $("helpBtn").onclick = () => $("helpD").showModal();
@@ -173,5 +217,6 @@ send("/api/products").then(d => { products = lang === "ru" ? d.products.map(p =>
   for (const [k, name] of [["telegram", "Telegram"], ["instagram", "Instagram"], ["youtube", "YouTube"]])
     if (d.social[k]) $("social").append(Object.assign(el("a", null, name), { href: d.social[k], target: "_blank", rel: "noopener" }));
   if (d.social.phone) for (const n of d.social.phone.split(",")) $("social").append(Object.assign(el("a", null, "☎️ " + n.trim()), { href: "tel:" + n.replace(/[^+\d]/g, "") }));
-  $("cat").append(...cats.map(c => Object.assign(el("option", null, t(c)), { value: c }))); draw(); })
+  $("cat").append(...cats.map(c => Object.assign(el("option", null, t(c)), { value: c }))); draw();
+  const found = products.find(p => p.id === shared); if (found) openProduct(found); })
   .catch(() => $("msg").textContent = t("Yuklab bo'lmadi. Sahifani yangilang."));

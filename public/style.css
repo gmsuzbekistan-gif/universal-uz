@@ -86,3 +86,38 @@ input.check{width:auto;margin-right:8px}
 @media (max-width:400px){header h1{font-size:15px}.brand{width:22px;height:22px;margin-right:4px;vertical-align:-5px}header .top{gap:6px}header button{padding:7px 8px}}
 
 .one{max-width:480px;margin:16px auto}.one>img{width:100%;border-radius:12px}.one .full{white-space:pre-line}.gone{color:#b42318}.card button:disabled{opacity:.55}
+
+/* Marketpleys ko'rinishi */
+.title{margin:18px 0 10px;scroll-margin-top:130px}
+.cats{display:flex;gap:6px;overflow-x:auto;padding-block:14px 2px;scrollbar-width:none}
+.cats button{flex:0 0 78px;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;padding:0;font-size:12px;font-weight:600;line-height:1.2;text-align:center}
+.cats i{font-style:normal;font-size:28px;width:60px;height:60px;display:grid;place-items:center;border-radius:20px;background:var(--soft);border:2px solid transparent}
+.cats button[aria-pressed="true"] i{border-color:var(--accent)}
+.chips{padding-block:0 12px}
+.grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 10px}
+.grid .card,.track-row .card{border:0;box-shadow:none;background:none;padding:0;border-radius:0}
+.photo{position:relative}
+.card .photo button.open{display:flex;flex-direction:column;gap:6px;width:100%;margin:0;padding:0;border:0;background:none;text-align:left;font-weight:500}
+.card .photo img,.card .photo .pic{aspect-ratio:3/4;border-radius:14px}
+.name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:2.9em;font-size:14px}
+.card .photo button.heart{position:absolute;top:6px;right:6px;margin:0;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:#ffffffd9}
+.photo .off{position:absolute;left:6px;top:8px;margin:0}
+.prices{min-height:46px;display:flex;flex-direction:column;justify-content:flex-end}.prices .price{font-size:17px}
+.card>button.main{padding:8px;font-size:14px}
+.track-row{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}
+.track-row .card{flex:0 0 150px;scroll-snap-align:start}
+.big{font-size:18px}.full{white-space:pre-line;overflow-wrap:anywhere}
+#prodD .gallery img,#prodD .pic{width:100%;aspect-ratio:1;object-fit:contain;background:var(--soft);border-radius:12px}
+#prodD .track img{border-radius:0}#prodD button.more{align-self:flex-start}
+#prodD .col>button.main{padding:13px}
+.bar{margin:0 0 14px}
+button.line{display:flex;justify-content:space-between;gap:8px;text-align:left}
+#nav{display:none}
+@media (max-width:700px){
+ body{padding-bottom:70px}
+ #cartBtn{display:none}
+ #nav{display:flex;position:fixed;inset:auto 0 0;z-index:3;background:var(--card);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+ #nav button{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;border:0;background:none;padding:4px 0;font-size:11px}
+ #nav i{font-style:normal;font-size:20px}
+ #nav b{position:absolute;top:0;left:54%;min-width:18px;border-radius:999px;background:#d92d42;color:#fff;font-size:11px;padding:0 5px}
+}
