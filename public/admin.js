@@ -34,6 +34,16 @@ async function load() {
   if (!$("contest").contains(document.activeElement)) { $("contest").elements.prize.value = d.contest.prize || ""; $("contest").elements.goal.value = d.contest.goal || ""; }
   $("leaders").replaceChildren(...d.leaders.map((u, i) => { const c = el("div", "item"); c.append(el("b", null, (i + 1) + ". " + u.name), el("div", "sm", (u.username ? "@" + u.username + " · " : "") + u.n + " ta do'st")); return c; }));
   data = d;
+  if (!$("payout").contains(document.activeElement)) { $("payout").elements.rate.value = d.payout.rate || ""; $("payout").elements.min.value = d.payout.min || ""; }
+  const open_ = d.withdraws.filter(w => !w.status).length;
+  $("paySum").textContent = open_ ? open_ + " ta ariza to'lov kutmoqda" : d.payout.rate ? "Bir do'st uchun " + som(d.payout.rate) : "O'chirilgan";
+  const decide = (w, status) => confirm(status === 1 ? som(w.sum) + " kartaga o'tkazildimi?" : "Ariza rad etilsinmi?") && act(async () => { await send("/api/admin/withdraw", { id: w.id, status }); await load(); }, "paymsg");
+  $("withdraws").replaceChildren(...d.withdraws.map(w => {
+    const c = el("div", "item");
+    c.append(el("b", null, som(w.sum) + " · " + (w.name || "ID " + w.tg) + (w.username ? " @" + w.username : "")), el("div", null, w.card), el("div", "sm", w.friends + " ta do'st · " + when(w.t) + " · " + ["Kutmoqda", "To'landi", "Rad etildi"][w.status]));
+    if (!w.status) { const foot = el("div", "actions"); foot.append(btn("✅ To'landi", () => decide(w, 1), "main"), btn("Rad etish", () => decide(w, 2), "danger")); c.append(foot); }
+    return c;
+  }));
   badge("orders", d.orders.filter(o => !o.status).length);
   badge("goods", d.products.filter(p => !p.approved).length);
   drawOrders(); drawProducts();
@@ -319,6 +329,10 @@ $("bannerDel").onclick = () => confirm("Banner o'chirilsinmi?") && saveBanner(as
 $("login").onsubmit = e => { e.preventDefault(); password = $("pw").value; act(load); };
 $("social").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/social", Object.fromEntries(new FormData($("social")))), "socmsg")) $("socmsg").textContent = "Saqlandi."; };
 $("adpay").onsubmit = async e => { e.preventDefault(); if (await act(() => send("/api/admin/adpay", Object.fromEntries(new FormData($("adpay")))), "admsg")) $("admsg").textContent = "Saqlandi."; };
+$("payout").onsubmit = async e => {
+  e.preventDefault();
+  if (await act(async () => { await send("/api/admin/payout", Object.fromEntries(new FormData($("payout")))); document.activeElement.blur(); await load(); }, "paymsg")) $("paymsg").textContent = "Saqlandi.";
+};
 $("contest").onsubmit = async e => {
   e.preventDefault();
   if (await act(async () => { await send("/api/admin/contest", Object.fromEntries(new FormData($("contest")))); await load(); }, "comsg")) { $("comsg").textContent = "Saqlandi."; $("contest").elements.restart.checked = false; }
