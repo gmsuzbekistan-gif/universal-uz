@@ -162,6 +162,8 @@ export async function setup(env, site) {
   if (!ok) return false;
   await tg(env, "setMyCommands", { commands: [{ command: "start", description: "Bosh menyu" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }, { command: "profil", description: "Profilim" }, { command: "qollanma", description: "Qo'llanma" }, { command: "til", description: "Til / Язык" }] });
   await tg(env, "setMyCommands", { language_code: "ru", commands: [{ command: "start", description: "Главное меню" }, { command: "katalog", description: "Каталог" }, { command: "buyurtmalar", description: "Мои заказы" }, { command: "profil", description: "Мой профиль" }, { command: "qollanma", description: "Инструкция" }, { command: "til", description: "Язык / Til" }] });
+  const owner = String(env.TELEGRAM_CHAT_ID || "").trim();
+  if (owner) await tg(env, "setMyCommands", { scope: { type: "chat", chat_id: owner }, commands: [{ command: "start", description: "Bosh menyu" }, { command: "rasm", description: "AI bilan rasm yaratish" }, { command: "katalog", description: "Katalog" }, { command: "buyurtmalar", description: "Buyurtmalarim" }, { command: "profil", description: "Profilim" }, { command: "qollanma", description: "Qo'llanma" }, { command: "til", description: "Til / Язык" }] });
   await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Do'kon", web_app: { url: site + "/" } } });
   return true;
 }
@@ -182,7 +184,7 @@ async function menu(env, chat, site, l) {
   const t = pick(l);
   const rows = [[shopButton(site, l)], [{ text: t("🗂 Katalog", "🗂 Каталог"), callback_data: "cats" }, { text: t("📦 Buyurtmalarim", "📦 Мои заказы"), callback_data: "my" }], [{ text: t("👤 Profil", "👤 Профиль"), callback_data: "me" }, { text: t("☎️ Aloqa", "☎️ Контакты"), callback_data: "contact" }]];
   rows.push([{ text: t("🎁 Do'stni taklif qilish", "🎁 Пригласить друга"), callback_data: "invite" }], [{ text: t("❓ Qo'llanma", "❓ Инструкция"), callback_data: "help" }, { text: t("🌐 Русский", "🌐 O'zbekcha"), callback_data: t("lang:ru", "lang:uz") }]);
-  if (isOwner(env, chat)) rows.push([{ text: "⚙️ Boshqaruv", callback_data: "admin" }]);
+  if (isOwner(env, chat)) rows.push([{ text: "🎨 Rasm yaratish", callback_data: "draw" }, { text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, t("UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", "Добро пожаловать в UNIVERSAL.UZ!\nВыберите нужный раздел.") + (await aiOn(env) ? t("\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing yoki ovozli xabar yuboring.", "\n\n🤖 Со мной можно свободно общаться: просто напишите или отправьте голосовое сообщение.") : ""), rows);
 }
 async function categories(env, chat, l) {
@@ -318,8 +320,11 @@ export async function makeImage(env, prompt) {
     return { img: "data:image/jpeg;base64," + r.image };
   } catch (e) { console.error("Rasm", e.message); return { error: "Rasm yaratilmadi. Boshqacha so'z bilan urinib ko'ring." }; }
 }
+// Egasi tugmani bosgach, shu savolga javob yozsa rasm chiziladi.
+const DRAW_ASK = "🎨 Rasmda nima bo'lsin? Tavsifni yozib yuboring.";
+const askDraw = env => tg(env, "sendMessage", { chat_id: String(env.TELEGRAM_CHAT_ID || "").trim(), text: DRAW_ASK, reply_markup: { force_reply: true, input_field_placeholder: "Masalan: yangi yil sovg'alari" } });
 async function drawForOwner(env, chat, prompt) {
-  if (!prompt) return say(env, chat, "Rasmda nima bo'lishini yozing. Masalan:\n/rasm yangi yil chegirmasi uchun sovg'a qutilari");
+  if (!prompt) return askDraw(env);
   await tg(env, "sendChatAction", { chat_id: chat, action: "upload_photo" });
   const r = await makeImage(env, prompt.slice(0, 500));
   if (r.error) return say(env, chat, r.error);
@@ -489,6 +494,10 @@ export async function update(env, u, site) {
   if (!cb && cmd === "/rasm") {
     if (isOwner(env, from.id)) return drawForOwner(env, chat, msg.text.replace(/^\/rasm(@\w+)?/, "").trim());
     return menu(env, chat, site, l);
+  }
+  if (isOwner(env, from.id)) {
+    if (kind === "draw") return askDraw(env);
+    if (!cb && msg.reply_to_message?.text === DRAW_ASK && msg.text && !msg.text.startsWith("/")) return drawForOwner(env, chat, msg.text.trim());
   }
   if (kind === "help" || (!cb && cmd === "/qollanma")) return guide(env, chat, site, l);
   if (kind === "invite" || (!cb && cmd === "/taklif")) return invite(env, chat, site, l);
