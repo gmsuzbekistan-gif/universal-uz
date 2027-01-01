@@ -134,7 +134,7 @@ function drawProducts() {
       btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }), "danger"));
     c.append(foot);
     if (p.approved === 1) c.append(btn(p.soldout ? "✅ Sotuvga qaytarish" : "⛔ Tugadi (vaqtincha yo'q)", () => act(async () => { await send("/api/admin/stock", { id: p.id, soldout: !p.soldout }); await load(); }), "wide"));
-    if (p.approved === 1 && !p.soldout) c.append(btn(data.deal === p.id ? "🔥 Kun mahsuloti: olib tashlash" : "🔥 Kun mahsuloti qilish", () => act(async () => { await send("/api/admin/deal", { id: data.deal === p.id ? 0 : p.id }); await load(); }), "wide"));
+    if (p.approved === 1 && !p.soldout) c.append(btn(data.deal === p.id ? "🔥 Kun mahsuloti: olib tashlash" : "🔥 Kun mahsuloti qilish", () => act(async () => { const on = data.deal !== p.id; await send("/api/admin/deal", { id: on ? p.id : 0 }); await load(); alert(on ? "🔥 " + p.name + " — kun mahsuloti qilindi. Saytning eng tepasida va bot menyusida chiqadi." : "Kun mahsuloti olib tashlandi."); }), "wide"));
     return c;
   }));
   if (!list.length) $("products").append(empty(q ? "Bunday mahsulot topilmadi." : "Hozircha mahsulot yo'q."));

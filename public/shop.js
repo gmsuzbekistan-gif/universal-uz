@@ -207,6 +207,10 @@ for (const id of ["sellImg", "chek"]) {
 }
 submit($("revForm"), "rmsg", async d => { await send("/api/reviews", { ...d, pid: reviewFor }); return t("Rahmat! Sharhingiz tekshirilgach chiqadi."); });
 $("q").oninput = draw;
+const localize = list => lang === "ru" ? list.map(p => ({ ...p, name: p.name_ru || p.name, descr: p.descr_ru || p.descr, uz: p.name })) : list;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") send("/api/products").then(d => { products = localize(d.products); deal = d.deal; draw(); }).catch(() => {});
+});
 $("navHome").onclick = () => { $("q").value = ""; pick("Barchasi"); };
 $("navFav").onclick = () => pick(FAV);
 $("navCart").onclick = () => $("cartBtn").click();

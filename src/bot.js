@@ -183,9 +183,14 @@ const home = l => [{ text: l === "ru" ? "🏠 Главное меню" : "🏠 B
 const back = (l, data) => [{ text: l === "ru" ? "⬅️ Назад" : "⬅️ Orqaga", callback_data: data }, ...home(l)];
 const shareButton = (site, p, l) => ({ text: l === "ru" ? "↗️ Поделиться" : "↗️ Ulashish", url: "https://t.me/share/url?url=" + encodeURIComponent(site + "/p/" + p.id + (l === "ru" ? "?lang=ru" : "")) + "&text=" + encodeURIComponent(p.name + " — " + som(p.price, l)) });
 const shopButton = (site, l) => ({ text: l === "ru" ? "🛍 Открыть магазин" : "🛍 Do'konni ochish", web_app: { url: site + "/" + (l === "ru" ? "?lang=ru" : "?lang=uz") } });
+// Kun mahsuloti Toshkent vaqti bilan yarim tungacha turadi.
+export async function dealOfDay(env) {
+  const d = (await all(env, "SELECT d.pid AS id, p.name, p.name_ru, p.price FROM deal d JOIN products p ON p.id=d.pid WHERE d.day=? AND p.approved=1 AND COALESCE(p.soldout,0)=0", day()))[0];
+  return d ? { ...d, until: Date.parse(day() + "T23:59:59+05:00") } : null;
+}
 async function menu(env, chat, site, l) {
-  const t = pick(l);
-  const rows = [[shopButton(site, l)], [{ text: t("🗂 Katalog", "🗂 Каталог"), callback_data: "cats" }, { text: t("📦 Buyurtmalarim", "📦 Мои заказы"), callback_data: "my" }], [{ text: t("👤 Profil", "👤 Профиль"), callback_data: "me" }, { text: t("☎️ Aloqa", "☎️ Контакты"), callback_data: "contact" }]];
+  const t = pick(l), hot = await dealOfDay(env);
+  const rows = [[shopButton(site, l)], ...(hot ? [[{ text: "🔥 " + t("Kun mahsuloti: ", "Товар дня: ") + local(hot, l).name + " · " + som(hot.price, l), callback_data: "p:" + hot.id }]] : []), [{ text: t("🗂 Katalog", "🗂 Каталог"), callback_data: "cats" }, { text: t("📦 Buyurtmalarim", "📦 Мои заказы"), callback_data: "my" }], [{ text: t("👤 Profil", "👤 Профиль"), callback_data: "me" }, { text: t("☎️ Aloqa", "☎️ Контакты"), callback_data: "contact" }]];
   rows.push([{ text: t("🎁 Do'stni taklif qilish", "🎁 Пригласить друга"), callback_data: "invite" }], [{ text: t("📲 Ilova", "📲 Приложение"), url: site + "/?install=1&lang=" + l }], [{ text: t("❓ Qo'llanma", "❓ Инструкция"), callback_data: "help" }, { text: t("🌐 Русский", "🌐 O'zbekcha"), callback_data: t("lang:ru", "lang:uz") }]);
   if (isOwner(env, chat)) rows.push([{ text: "🎨 Rasm yaratish", callback_data: "draw" }, { text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, t("UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", "Добро пожаловать в UNIVERSAL.UZ!\nВыберите нужный раздел.") + (await aiOn(env) ? t("\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing yoki ovozli xabar yuboring.", "\n\n🤖 Со мной можно свободно общаться: просто напишите или отправьте голосовое сообщение.") : ""), rows);
@@ -211,7 +216,7 @@ async function product(env, chat, id, site, l) {
   const t = pick(l);
   const row = (await all(env, "SELECT * FROM products WHERE id=? AND approved=1", id))[0], p = row && local(row, l);
   if (!p) return say(env, chat, t("Bu mahsulot endi mavjud emas.", "Этого товара больше нет."), [back(l, "cats")]);
-  const text = (p.soldout ? t("⛔ Vaqtincha yo'q", "⛔ Временно нет в наличии") + "\n\n" : "") + p.name + "\n" + cost(p, l) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
+  const text = ((await dealOfDay(env))?.id === p.id ? t("🔥 Kun mahsuloti", "🔥 Товар дня") + "\n\n" : "") + (p.soldout ? t("⛔ Vaqtincha yo'q", "⛔ Временно нет в наличии") + "\n\n" : "") + p.name + "\n" + cost(p, l) + (p.descr ? "\n\n" + p.descr + "\n" : "") + "\n" + p.seller;
   const markup = { inline_keyboard: [[p.url && !p.soldout ? { text: t("🛒 Buyurtma berish", "🛒 Заказать"), callback_data: "o:" + p.id } : shopButton(site, l)], ...(p.video ? [[{ text: t("🎬 Videoni ko'rish", "🎬 Смотреть видео"), url: p.video }]] : []), [await watchButton(env, chat, p.id, l)], [shareButton(site, p, l)], back(l, "c:" + p.cat + ":0")] };
   if (p.img) return photo(env, chat, p.img, text, markup);
   await say(env, chat, text, markup.inline_keyboard);

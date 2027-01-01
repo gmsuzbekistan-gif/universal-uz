@@ -1,5 +1,5 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
-import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport, contestInfo, leaders, botUsername, alertWatchers, sendAlerts } from "./bot.js";
+import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport, contestInfo, leaders, botUsername, alertWatchers, sendAlerts, dealOfDay } from "./bot.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -45,11 +45,6 @@ const SCHEMA = [
 const NEXT_ID = "(SELECT MAX(COALESCE((SELECT MAX(id) FROM products),0), COALESCE((SELECT MAX(CAST(SUBSTR(k,5) AS INTEGER)) FROM seeds WHERE k LIKE 'del-%'),0))+1)";
 let ready = false;
 const today = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
-// Kun mahsuloti Toshkent vaqti bilan yarim tungacha turadi.
-async function dealOfDay(env) {
-  const d = (await all(env, "SELECT d.pid AS id FROM deal d JOIN products p ON p.id=d.pid WHERE d.day=? AND p.approved=1 AND COALESCE(p.soldout,0)=0", today()))[0];
-  return d ? { id: d.id, until: Date.parse(today() + "T23:59:59+05:00") } : null;
-}
 const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'self' https://web.telegram.org";
 const page = (status, type, body, cache = "public, max-age=300") => new Response(body, { status, headers: { "content-type": type + "; charset=utf-8", "cache-control": cache, "x-content-type-options": "nosniff", "content-security-policy": CSP } });
@@ -176,7 +171,7 @@ async function api(req, env, ctx, url, ip) {
     return new Response(null, { status: 302, headers: { location: p?.url ? new URL(p.url).href : url.origin + "/", "cache-control": "no-store" } });
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, deal: await dealOfDay(env), bot: env.TELEGRAM_BOT_TOKEN ? await botUsername(env) : "", ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,soldout,video,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
+  if (route === "GET /api/products") return { cats: CATS, deal: await dealOfDay(env).then(d => d && { id: d.id, until: d.until }), bot: env.TELEGRAM_BOT_TOKEN ? await botUsername(env) : "", ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,soldout,video,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
