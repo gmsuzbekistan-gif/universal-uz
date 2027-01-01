@@ -120,8 +120,8 @@ function drawProducts() {
   $("products").replaceChildren(...list.map(p => {
     const c = el("article", "item"), top = el("div", "goods"), info = el("div", "info"), foot = el("div", "actions");
     const pic = p.img ? Object.assign(el("img", "thumb"), { src: p.img, alt: "" }) : el("span", "thumb", p.name.slice(0, 1).toUpperCase());
-    const state = p.approved === 2 ? "Tasdiqlangan (saytda emas)" : p.approved ? "Saytda" : "Tasdiq kutmoqda";
-    info.append(el("b", null, p.name), el("div", "price", som(p.price)), ...(p.oldprice > p.price ? [el("div", "sm", "Chegirma, eski narx: " + som(p.oldprice))] : []), el("div", "sm", p.cat + " · " + p.seller + (p.pics?.length ? " · " + (p.pics.length + 1) + " ta rasm" : "")), el("span", "tag " + (p.approved ? "t2" : "t0"), state));
+    const state = p.approved === 1 && p.soldout ? "Vaqtincha yo'q" : p.approved === 2 ? "Tasdiqlangan (saytda emas)" : p.approved ? "Saytda" : "Tasdiq kutmoqda";
+    info.append(el("b", null, p.name), el("div", "price", som(p.price)), ...(p.oldprice > p.price ? [el("div", "sm", "Chegirma, eski narx: " + som(p.oldprice))] : []), el("div", "sm", p.cat + " · " + p.seller + (p.pics?.length ? " · " + (p.pics.length + 1) + " ta rasm" : "")), el("span", "tag " + (p.approved && !p.soldout ? "t2" : "t0"), state));
     top.append(pic, info);
     c.append(top);
     if (!p.approved && p.place) c.append(el("div", "sm", "Qayerga: " + p.place.split(",").map(k => ({ site: "Sayt", channel: "Telegram kanal", instagram: "Instagram", youtube: "YouTube", both: "Sayt, Telegram kanal" })[k] || k).join(", ")));
@@ -133,6 +133,7 @@ function drawProducts() {
     foot.append(btn(p.approved ? "Tahrirlash" : "Ko'rib tasdiqlash", () => open(p), p.approved ? "" : "main"),
       btn("O'chirish", () => confirm(p.name + " o'chirilsinmi?") && act(async () => { await send("/api/admin/delete", { id: p.id }); await load(); }), "danger"));
     c.append(foot);
+    if (p.approved === 1) c.append(btn(p.soldout ? "✅ Sotuvga qaytarish" : "⛔ Tugadi (vaqtincha yo'q)", () => act(async () => { await send("/api/admin/stock", { id: p.id, soldout: !p.soldout }); await load(); }), "wide"));
     return c;
   }));
   if (!list.length) $("products").append(empty(q ? "Bunday mahsulot topilmadi." : "Hozircha mahsulot yo'q."));
@@ -360,7 +361,7 @@ $("form").onsubmit = async e => {
   $("formD").close(); act(load);
   if (!tell) return;
   // Yangi mahsulot haqida post "Post" bo'limida tayyorlanadi.
-  fillPost({ img: d.img, text: ["🆕 " + (d.name || "").trim(), som(Number(d.price)), d.descr ? d.descr.slice(0, 300) : ""].filter(Boolean).join("\n"), btn: "Ko'rish", url: location.origin + "/?p=" + saved.id, tobot: 1 }, 0);
+  fillPost({ img: d.img, text: ["🆕 " + (d.name || "").trim(), som(Number(d.price)), d.descr ? d.descr.slice(0, 300) : ""].filter(Boolean).join("\n"), btn: "Ko'rish", url: location.origin + "/p/" + saved.id, tobot: 1 }, 0);
   show("post");
   submitPost("now", "Mahsulot haqida BARCHA obunachilarga xabar yuborilsinmi?");
 };

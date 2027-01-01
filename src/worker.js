@@ -41,6 +41,34 @@ const SCHEMA = [
 // Yangi mahsulot raqami: mavjud va avval o'chirilganlarning eng kattasidan keyingisi.
 const NEXT_ID = "(SELECT MAX(COALESCE((SELECT MAX(id) FROM products),0), COALESCE((SELECT MAX(CAST(SUBSTR(k,5) AS INTEGER)) FROM seeds WHERE k LIKE 'del-%'),0))+1)";
 let ready = false;
+const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'self' https://web.telegram.org";
+const page = (status, type, body, cache = "public, max-age=300") => new Response(body, { status, headers: { "content-type": type + "; charset=utf-8", "cache-control": cache, "x-content-type-options": "nosniff", "content-security-policy": CSP } });
+// Har bir mahsulotning alohida sahifasi: Telegram havolada rasm va narxni ko'rsatadi, Google esa topadi.
+async function productPage(env, url, id) {
+  const ru = url.searchParams.get("lang") === "ru";
+  const p = (await all(env, "SELECT id,name,name_ru,price,oldprice,seller,descr,descr_ru,soldout,LENGTH(img) AS size FROM products WHERE id=? AND approved=1", id))[0];
+  if (!p) return page(404, "text/html", '<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Topilmadi · UNIVERSAL.UZ</title><link rel="stylesheet" href="/style.css"><main class="wrap"><p>Bu mahsulot endi mavjud emas.</p><a class="buy" href="/">Do\'konga o\'tish</a></main></html>', "no-store");
+  const name = ru ? p.name_ru || p.name : p.name, descr = ru ? p.descr_ru || p.descr : p.descr;
+  const pic = p.size ? null : (await all(env, "SELECT id FROM pics WHERE pid=? ORDER BY id LIMIT 1", id))[0];
+  const img = url.origin + (p.size ? "/api/img/" + p.id + "?v=" + p.size : pic ? "/api/pic/" + pic.id : "/icon-512.png");
+  const money = n => Number(n).toLocaleString("ru-RU") + (ru ? " сум" : " so'm");
+  const gone = p.soldout ? (ru ? "Временно нет в наличии" : "Vaqtincha yo'q") : "";
+  const short = [money(p.price), gone, (descr || "").replace(/\s+/g, " ").slice(0, 160)].filter(Boolean).join(" · ");
+  const link = url.origin + "/p/" + p.id + (ru ? "?lang=ru" : "");
+  const data = JSON.stringify({ "@context": "https://schema.org", "@type": "Product", name, image: img, ...(descr && { description: descr }), offers: { "@type": "Offer", price: p.price, priceCurrency: "UZS", availability: "https://schema.org/" + (p.soldout ? "OutOfStock" : "InStock"), url: link } }).replace(/</g, "\\u003c");
+  const meta = (k, v, attr = "property") => "<meta " + attr + '="' + k + '" content="' + esc(v) + '">';
+  return page(200, "text/html", '<!doctype html><html lang="' + (ru ? "ru" : "uz") + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(name) + " — " + esc(money(p.price)) + " · UNIVERSAL.UZ</title>" +
+    meta("description", short, "name") + '<link rel="canonical" href="' + esc(link) + '">' + meta("og:type", "product") + meta("og:site_name", "UNIVERSAL.UZ") + meta("og:title", name + " — " + money(p.price)) + meta("og:description", short) + meta("og:image", img) + meta("og:url", link) + meta("twitter:card", "summary_large_image", "name") +
+    '<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><script type="application/ld+json">' + data + "</script></head><body>" +
+    '<header><div class="wrap top"><h1><img class="brand" src="/logo.png" alt="">UNIVERSAL<b>.UZ</b></h1></div></header><main class="wrap"><article class="card one"><img src="' + esc(img) + '" alt="' + esc(name) + '">' +
+    '<div class="price">' + esc(money(p.price)) + (p.oldprice > p.price ? ' <s class="old">' + esc(money(p.oldprice)) + "</s>" : "") + "</div><h2>" + esc(name) + "</h2>" + (gone ? '<b class="gone">' + esc(gone) + "</b>" : "") +
+    (descr ? '<p class="full">' + esc(descr) + "</p>" : "") + '<div class="sm">' + esc(p.seller) + '</div><a class="buy" href="/?p=' + p.id + (ru ? "&amp;lang=ru" : "") + '">' + (ru ? "Открыть в магазине" : "Do'konda ochish") + "</a></article></main></body></html>");
+}
+async function sitemap(env, url) {
+  const list = await all(env, "SELECT id FROM products WHERE approved=1 ORDER BY id DESC LIMIT 5000");
+  return page(200, "application/xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + [url.origin + "/", ...list.map(p => url.origin + "/p/" + p.id)].map(u => "<url><loc>" + esc(u) + "</loc></url>").join("") + "</urlset>");
+}
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results;
 const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
 
@@ -129,7 +157,9 @@ async function api(req, env, ctx, url, ip) {
   // Bot va kanaldagi tugmalar shu yerdan o'tadi: bosish sanaladi, so'ng buyurtma havolasi ochiladi.
   const go = req.method === "GET" && url.pathname.match(/^\/api\/go\/(\d{1,12})$/);
   if (go) {
-    const p = (await all(env, "SELECT id,url FROM products WHERE id=? AND approved IN (1,2)", Number(go[1])))[0];
+    const p = (await all(env, "SELECT id,url,soldout FROM products WHERE id=? AND approved IN (1,2)", Number(go[1])))[0];
+    // Tugagan mahsulot uchun buyurtma havolasi ochilmaydi.
+    if (p?.soldout) return new Response(null, { status: 302, headers: { location: url.origin + "/p/" + p.id, "cache-control": "no-store" } });
     // Bir manzildan takroriy bosishlar sanalmaydi, lekin havola baribir ochiladi.
     if (p?.url && await count(env, "c" + ip, 3600e3) < 30) {
       await hit(env, "c" + ip); await bump(env, "confirm"); await bump(env, "p:" + p.id);
@@ -137,7 +167,7 @@ async function api(req, env, ctx, url, ip) {
     return new Response(null, { status: 302, headers: { location: p?.url ? new URL(p.url).href : url.origin + "/", "cache-control": "no-store" } });
   }
   if (route === "GET /api/products") ctx.waitUntil(bump(env, "visit").catch(e => console.error(e)));
-  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
+  if (route === "GET /api/products") return { cats: CATS, ad: await adpay(env), channel: !!await channelName(env), social: await social(env), products: await withPics(env, (await all(env, "SELECT id,name,price,oldprice,cat,seller,url,descr,name_ru,descr_ru,soldout,LENGTH(img) AS size,SUBSTR(img,LENGTH(img)/2,12) AS mark FROM products WHERE approved=1 ORDER BY id DESC")).map(({ size, mark, ...p }) => ({ ...p, img: size ? "/api/img/" + p.id + "?v=" + size + "-" + encodeURIComponent(mark) : "" }))) };
   if (route === "POST /api/orders") {
     await limit(env, "o" + ip, 10, 3600e3);
     const b = await body(req);
@@ -146,7 +176,7 @@ async function api(req, env, ctx, url, ip) {
     let total = 0;
     const items = [];
     for (const i of b.items) {
-      const p = (await all(env, "SELECT name,price FROM products WHERE id=? AND approved=1", Number(i?.id) || 0))[0], k = Number(i?.k);
+      const p = (await all(env, "SELECT name,price FROM products WHERE id=? AND approved=1 AND COALESCE(soldout,0)=0", Number(i?.id) || 0))[0], k = Number(i?.k);
       if (!p || !Number.isInteger(k) || k < 1 || k > 100) throw new Bad("Savatdagi mahsulot mavjud emas. Sahifani yangilang.");
       total += p.price * k; items.push({ name: p.name, price: p.price, k });
     }
@@ -222,6 +252,8 @@ async function api(req, env, ctx, url, ip) {
     const img = String(b.img || "");
     if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,400000}$/.test(img)) throw new Bad("Rasm juda katta yoki noto'g'ri.");
     await run(env, "UPDATE products SET img=? WHERE id=? AND COALESCE(img,'')=''", img, Number(b.id) || 0);
+  } else if (route === "POST /api/admin/stock") {
+    await run(env, "UPDATE products SET soldout=? WHERE id=?", b.soldout ? 1 : 0, Number(b.id) || 0);
   } else if (route === "POST /api/admin/review") {
     if (b.remove) await run(env, "DELETE FROM reviews WHERE id=?", Number(b.id) || 0);
     else await run(env, "UPDATE reviews SET ok=1 WHERE id=?", Number(b.id) || 0);
@@ -306,7 +338,8 @@ export default {
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    const item = url.pathname.match(/^\/p\/(\d{1,12})\/?$/), map = url.pathname === "/sitemap.xml";
+    if (!url.pathname.startsWith("/api/") && !item && !map) return env.ASSETS.fetch(req);
     const reply = (status, data) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
     try {
       if (!ready) {
@@ -323,6 +356,7 @@ export default {
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ok INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE chan ADD COLUMN auto INTEGER DEFAULT 1").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN oldprice INTEGER").run().catch(() => {});
+        await env.DB.prepare("ALTER TABLE products ADD COLUMN soldout INTEGER DEFAULT 0").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN ref INTEGER").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE users ADD COLUMN lang TEXT").run().catch(() => {});
         await env.DB.prepare("ALTER TABLE products ADD COLUMN name_ru TEXT DEFAULT ''").run().catch(() => {});
@@ -349,7 +383,7 @@ export default {
         ]);
         ready = true;
       }
-      const out = await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local");
+      const out = item ? await productPage(env, url, Number(item[1])) : map ? await sitemap(env, url) : await api(req, env, ctx, url, req.headers.get("cf-connecting-ip") || "local");
       return out instanceof Response ? out : reply(200, out);
     } catch (e) {
       const known = e instanceof Bad || e instanceof PostError;

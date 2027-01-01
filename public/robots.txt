@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /admin
+Disallow: /api/go/
+Disallow: /api/admin/
+Sitemap: https://universal-uz.gmsuzbekistan.workers.dev/sitemap.xml

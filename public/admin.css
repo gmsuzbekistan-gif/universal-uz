@@ -62,3 +62,5 @@ details.panel>:not(summary){padding:4px 16px 16px}
 .bubble b{text-align:center;padding:9px;border-radius:10px;background:var(--card);color:var(--accent)}
 .clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
 .item .actions.many{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+button.wide{width:100%;margin-top:8px}

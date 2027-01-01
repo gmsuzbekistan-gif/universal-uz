@@ -51,7 +51,7 @@ function tools(p) {
   const row = el("div", "tools"), on = fav.includes(p.id);
   const heart = btn(on ? "❤️" : "🤍", () => toggleFav(p.id));
   heart.setAttribute("aria-label", t("Sevimlilarga qo'shish")); heart.setAttribute("aria-pressed", on);
-  const link = "https://t.me/share/url?url=" + encodeURIComponent(location.origin + "/?p=" + p.id) + "&text=" + encodeURIComponent(p.name + " — " + som(p.price));
+  const link = "https://t.me/share/url?url=" + encodeURIComponent(location.origin + "/p/" + p.id + (lang === "ru" ? "?lang=ru" : "")) + "&text=" + encodeURIComponent(p.name + " — " + som(p.price));
   row.append(heart, Object.assign(el("a", null, t("↗ Ulashish")), { href: link, target: "_blank", rel: "noopener" }));
   return row;
 }
@@ -69,6 +69,8 @@ function draw() {
   const s = $("q").value.trim().toLowerCase();
   const list = products.filter(p => (cat === "Barchasi" || (cat === SALE ? off(p) : cat === FAV ? fav.includes(p.id) : p.cat === cat)) && (p.name + " " + (p.uz || p.name_ru || "")).toLowerCase().includes(s));
   if (SORT[$("sort").value]) list.sort(SORT[$("sort").value]);
+  // Tugagan mahsulotlar oxirida turadi.
+  list.sort((a, b) => (a.soldout || 0) - (b.soldout || 0));
   list.sort((a, b) => (b.id === shared) - (a.id === shared));
   $("grid").replaceChildren(...list.map(p => {
     const card = el("article", "card");
@@ -76,7 +78,7 @@ function draw() {
     if (p.id === shared) card.classList.add("shared");
     const price = el("div", "price", som(p.price));
     if (off(p)) price.append(" ", el("s", "old", som(p.oldprice)), el("span", "off", "-" + off(p) + "%"));
-    card.append(pic, tools(p), price, el("div", null, p.name), rate(p), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.url ? btn(t("Buyurtma berish"), () => ask(p), "main") : btn(t("Savatga"), () => change(p.id, 1), "main"));
+    card.append(pic, tools(p), price, el("div", null, p.name), rate(p), ...(p.descr ? more(p.descr) : []), el("div", "sm", p.seller), p.soldout ? Object.assign(btn(t("Vaqtincha yo'q"), null, "main"), { disabled: true }) : p.url ? btn(t("Buyurtma berish"), () => ask(p), "main") : btn(t("Savatga"), () => change(p.id, 1), "main"));
     return card;
   }));
   $("msg").textContent = list.length ? "" : t(products.length ? "Hech narsa topilmadi." : "Hozircha mahsulot yo'q.");
@@ -92,7 +94,7 @@ function change(id, d) { cart[id] = Math.min(100, (cart[id] || 0) + d); if (cart
 function drawCart() {
   let total = 0, count = 0; const rows = [];
   for (const p of products) {
-    const k = cart[p.id]; if (!k) continue;
+    const k = cart[p.id]; if (!k || p.soldout) continue;
     total += k * p.price; count += k;
     const r = el("div", "row"); r.append(el("span", null, p.name + " × " + k), btn("−", () => change(p.id, -1)), btn("+", () => change(p.id, 1))); rows.push(r);
   }
@@ -134,7 +136,7 @@ function submit(form, out, fn) {
   };
 }
 submit($("order"), "omsg", async d => {
-  const items = products.filter(p => cart[p.id]).map(p => ({ id: p.id, k: cart[p.id] }));
+  const items = products.filter(p => cart[p.id] && !p.soldout).map(p => ({ id: p.id, k: cart[p.id] }));
   const r = await send("/api/orders", { ...d, items, tg: tgData });
   cart = {}; saveCart(); drawCart();
   return t("Buyurtma №") + r.id + t(" qabul qilindi. Jami: ") + som(r.total);

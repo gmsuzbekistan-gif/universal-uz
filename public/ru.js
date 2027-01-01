@@ -85,6 +85,7 @@ const RU = {
  "Sevimlilarga qo'shish": "Добавить в избранное",
  "↗ Ulashish": "↗ Поделиться",
  "Savatga": "В корзину",
+"Vaqtincha yo'q": "Временно нет",
  "Hech narsa topilmadi.": "Ничего не найдено.",
  "Hozircha mahsulot yo'q.": "Пока товаров нет.",
  "Batafsil": "Подробнее",

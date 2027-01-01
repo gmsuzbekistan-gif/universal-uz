@@ -84,3 +84,5 @@ input.check{width:auto;margin-right:8px}
 .card button.more+.sm{margin-top:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px}.bar .sort{margin:0}#langBtn{font-size:13px;white-space:nowrap}
 @media (max-width:400px){header h1{font-size:15px}.brand{width:22px;height:22px;margin-right:4px;vertical-align:-5px}header .top{gap:6px}header button{padding:7px 8px}}
+
+.one{max-width:480px;margin:16px auto}.one>img{width:100%;border-radius:12px}.one .full{white-space:pre-line}.gone{color:#b42318}.card button:disabled{opacity:.55}
