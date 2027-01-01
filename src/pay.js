@@ -20,8 +20,8 @@ export async function reward(env, friend, ref) {
   return rate;
 }
 // Balans: yozilgan mukofotlar minus kutilayotgan va to'langan arizalar.
-const BALANCE = "(SELECT COALESCE(SUM(sum),0) FROM rewards WHERE ref=?) - (SELECT COALESCE(SUM(sum),0) FROM withdraws WHERE tg=? AND status IN (0,1))";
-export const balance = async (env, id) => (await all(env, "SELECT " + BALANCE + " AS n", id, id))[0].n;
+const BALANCE = "(SELECT COALESCE(SUM(sum),0) FROM rewards WHERE ref=?) - (SELECT COALESCE(SUM(sum),0) FROM withdraws WHERE tg=? AND status IN (0,1)) - (SELECT COALESCE(SUM(price),0) FROM adorders WHERE tg=? AND paid='balance' AND status IN (0,1))";
+export const balance = async (env, id) => (await all(env, "SELECT " + BALANCE + " AS n", id, id, id))[0].n;
 export const hasWallet = async (env, id) => (await payInfo(env)).rate > 0 || (await all(env, "SELECT 1 FROM rewards WHERE ref=? LIMIT 1", id)).length > 0;
 
 export const CARD_ASK = { uz: "💳 Pul tushadigan karta raqamini (16 ta raqam) yozib yuboring. CVV va SMS kodni HECH QACHON yozmang.", ru: "💳 Отправьте номер карты (16 цифр) для получения денег. НИКОГДА не пишите CVV и SMS-код." };
@@ -60,7 +60,7 @@ export async function createRequest(env, say, chat, card, from, owner, l) {
   const t = pick(l), why = await blocked(env, chat, l);
   if (why || !/^\d{16}$/.test(card)) return say(env, chat, why || t("Karta raqami noto'g'ri.", "Неверный номер карты."), [home(l)]);
   // Bitta so'rovda tekshirib yoziladi: ikki marta bosilsa ham ariza bitta bo'ladi.
-  const r = await run(env, "INSERT INTO withdraws(tg,card,sum,status,t) SELECT ?,?," + BALANCE + ",0,? WHERE NOT EXISTS(SELECT 1 FROM withdraws WHERE tg=? AND status=0)", chat, card, chat, chat, Date.now(), chat);
+  const r = await run(env, "INSERT INTO withdraws(tg,card,sum,status,t) SELECT ?,?," + BALANCE + ",0,? WHERE NOT EXISTS(SELECT 1 FROM withdraws WHERE tg=? AND status=0)", chat, card, chat, chat, chat, Date.now(), chat);
   if (!r.meta.changes) return;
   const id = r.meta.last_row_id, sum = (await all(env, "SELECT sum FROM withdraws WHERE id=?", id))[0].sum;
   await say(env, chat, t("✅ Arizangiz qabul qilindi: " + som(sum) + ". Tekshirilgach kartangizga o'tkaziladi.", "✅ Заявка принята: " + som(sum, l) + ". После проверки деньги переведут на карту."), [home(l)]);

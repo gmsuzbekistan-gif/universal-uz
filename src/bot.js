@@ -1,6 +1,7 @@
 // Telegram bot: katalog, do'kon oynasi, mijoz buyurtmalari va egasi uchun boshqaruv.
 export const STAT = ["Yangi", "Yuborildi", "Yakunlandi", "Bekor qilindi"];
 import { reward, payInfo, hasWallet, wallet, askCard, confirmCard, createRequest, settle } from "./pay.js";
+import { adsOn, adMessage, adButton, dropDraft } from "./ads.js";
 const som = (n, l) => Number(n).toLocaleString("ru-RU") + (l === "ru" ? " сум" : " so'm");
 // Chegirma bo'lsa, narx yoniga eski narx va foiz qo'shiladi.
 const off = p => p.oldprice > p.price ? Math.max(1, Math.round((1 - p.price / p.oldprice) * 100)) : 0;
@@ -193,6 +194,7 @@ async function menu(env, chat, site, l) {
   const t = pick(l), hot = await dealOfDay(env);
   const rows = [[shopButton(site, l)], ...(hot ? [[{ text: "🔥 " + t("Kun mahsuloti: ", "Товар дня: ") + local(hot, l).name + " · " + som(hot.price, l), callback_data: "p:" + hot.id }]] : []), [{ text: t("🗂 Katalog", "🗂 Каталог"), callback_data: "cats" }, { text: t("📦 Buyurtmalarim", "📦 Мои заказы"), callback_data: "my" }], [{ text: t("👤 Profil", "👤 Профиль"), callback_data: "me" }, { text: t("☎️ Aloqa", "☎️ Контакты"), callback_data: "contact" }]];
   rows.push([{ text: t("🎁 Do'stni taklif qilish", "🎁 Пригласить друга"), callback_data: "invite" }, ...(await hasWallet(env, chat) ? [{ text: t("💰 Balansim", "💰 Мой баланс"), callback_data: "wallet" }] : [])], [{ text: t("📲 Ilova", "📲 Приложение"), url: site + "/?install=1&lang=" + l }], [{ text: t("❓ Qo'llanma", "❓ Инструкция"), callback_data: "help" }, { text: t("🌐 Русский", "🌐 O'zbekcha"), callback_data: t("lang:ru", "lang:uz") }]);
+  if (await adsOn(env)) rows.push([{ text: t("📣 Reklama berish (YouTube, Instagram, Telegram)", "📣 Заказать рекламу"), callback_data: "ad:new" }]);
   if (isOwner(env, chat)) rows.push([{ text: "🎨 Rasm yaratish", callback_data: "draw" }, { text: "⚙️ Boshqaruv", callback_data: "admin" }]);
   await say(env, chat, t("UNIVERSAL.UZ ga xush kelibsiz!\nKerakli bo'limni tanlang.", "Добро пожаловать в UNIVERSAL.UZ!\nВыберите нужный раздел.") + (await aiOn(env) ? t("\n\n🤖 Men bilan bemalol gaplashishingiz mumkin: shunchaki yozing yoki ovozli xabar yuboring.", "\n\n🤖 Со мной можно свободно общаться: просто напишите или отправьте голосовое сообщение.") : ""), rows);
 }
@@ -590,6 +592,12 @@ export async function update(env, u, site) {
     if (kind === "draw") return askDraw(env);
     if (!cb && msg.reply_to_message?.text === DRAW_ASK && msg.text && !msg.text.startsWith("/")) return drawForOwner(env, chat, msg.text.trim());
   }
+  const ad = async () => ({ env, say, tg, chat, l, from, site, channel: !!await channelName(env), owner: String(env.TELEGRAM_CHAT_ID || "").trim(), isOwner: isOwner(env, from.id) });
+  if (kind === "ad") return adButton(await ad(), a, b);
+  if (!cb && cmd === "/reklama") return adButton(await ad(), "new");
+  // Boshqa bo'limga o'tilsa, tugallanmagan reklama arizasi bekor bo'ladi.
+  if (kind === "menu" || (!cb && msg.text?.startsWith("/"))) await dropDraft(env, chat);
+  else if (!cb && (msg.text || msg.photo) && await adMessage(await ad(), msg)) return;
   if (kind === "wallet" || (!cb && cmd === "/balans")) return wallet(env, say, chat, l);
   if (kind === "wd") return askCard(env, say, tg, chat, l);
   if (kind === "wc") return createRequest(env, say, chat, a || "", from, String(env.TELEGRAM_CHAT_ID || "").trim(), l);

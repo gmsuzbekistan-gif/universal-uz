@@ -1,6 +1,7 @@
 // UNIVERSAL.UZ: Cloudflare Workers + D1. public/ papkasi avtomatik tarqatiladi.
 import { tg, photo, setup, update, setStatus, orderText, orderButtons, telegramUser, webhookSecret, bump, stats, adOffer, channelName, postChannel, publishAd, sendOrders, askAI, toRussian, makeImage, dailyReport, contestInfo, leaders, botUsername, alertWatchers, sendAlerts, dealOfDay } from "./bot.js";
 import { PAY_SCHEMA, payInfo, settle } from "./pay.js";
+import { ADS_SCHEMA, adPrices, decideAd } from "./ads.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
 const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
@@ -38,6 +39,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT)",
   POSTS_SCHEMA,
   ...PAY_SCHEMA,
+  ...ADS_SCHEMA,
   "CREATE TABLE IF NOT EXISTS watch(pid INTEGER, tg INTEGER, PRIMARY KEY(pid,tg))",
   "CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, tg INTEGER, pid INTEGER, kind TEXT)",
   "CREATE TABLE IF NOT EXISTS deal(id INTEGER PRIMARY KEY, pid INTEGER, day TEXT)",
@@ -213,7 +215,7 @@ async function api(req, env, ctx, url, ip) {
   }
   if (!url.pathname.startsWith("/api/admin/")) throw new Bad("Topilmadi.", 404);
   await requireAdmin(req, env, ip);
-  if (route === "GET /api/admin/data") return { ...await stats(env), payout: await payInfo(env), withdraws: await all(env, "SELECT w.id,w.tg,w.card,w.sum,w.status,w.t,u.name,u.username,(SELECT COUNT(*) FROM rewards r WHERE r.ref=w.tg) AS friends FROM withdraws w LEFT JOIN users u ON u.id=w.tg ORDER BY w.status=0 DESC, w.id DESC LIMIT 100"), deal: (await dealOfDay(env))?.id || 0, contest: await contestInfo(env), leaders: await leaders(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
+  if (route === "GET /api/admin/data") return { ...await stats(env), payout: await payInfo(env), adprice: await adPrices(env), adorders: await all(env, "SELECT a.id,a.url,a.note,a.pkg,a.price,a.paid,a.status,a.t,u.name,u.username FROM adorders a LEFT JOIN users u ON u.id=a.tg ORDER BY a.status=0 DESC, a.id DESC LIMIT 60"), withdraws: await all(env, "SELECT w.id,w.tg,w.card,w.sum,w.status,w.t,u.name,u.username,(SELECT COUNT(*) FROM rewards r WHERE r.ref=w.tg) AS friends FROM withdraws w LEFT JOIN users u ON u.id=w.tg ORDER BY w.status=0 DESC, w.id DESC LIMIT 100"), deal: (await dealOfDay(env))?.id || 0, contest: await contestInfo(env), leaders: await leaders(env), autopost: (await all(env, "SELECT auto FROM chan WHERE id=1"))[0]?.auto !== 0, clicks: await all(env, "SELECT p.name AS name, SUM(s.n) AS total, SUM(CASE WHEN s.day>=? THEN s.n ELSE 0 END) AS week FROM stats s JOIN products p ON s.k='p:'||p.id GROUP BY p.id ORDER BY week DESC, total DESC LIMIT 20", new Date(Date.now() + 5 * 3600e3 - 6 * 86400e3).toISOString().slice(0, 10)), reviews: await all(env, "SELECT r.id,r.name,r.stars,r.text,r.ok,p.name AS product FROM reviews r JOIN products p ON p.id=r.pid ORDER BY r.ok, r.id DESC LIMIT 100"), ai: (await all(env, "SELECT off,info FROM ai WHERE id=1"))[0] || {}, cats: CATS, ad: await adpay(env), channel: await channelName(env), must: !!(await all(env, "SELECT must FROM chan WHERE id=1"))[0]?.must, social: await social(env), products: await withPics(env, await all(env, "SELECT * FROM products ORDER BY approved, id DESC")), orders: (await all(env, "SELECT * FROM orders ORDER BY id DESC LIMIT 500")).map(o => ({ ...o, items: JSON.parse(o.items) })) };
   if (route === "GET /api/admin/posts") return { posts: await listPosts(env) };
   if (route === "GET /api/admin/post") return { post: await getPost(env, Number(url.searchParams.get("id")) || 0) };
   const b = req.method === "POST" ? await body(req, route === "POST /api/admin/banner" ? 1.5e6 : url.pathname.startsWith("/api/admin/post") ? 1.5e6 : route === "POST /api/admin/product" ? 2.5e6 : undefined) : {};
@@ -236,6 +238,13 @@ async function api(req, env, ctx, url, ip) {
   } else if (route === "POST /api/admin/withdraw") {
     if (![1, 2].includes(b.status)) throw new Bad("Holat noto'g'ri.");
     await settle(env, (e, chat, text, rows) => tg(e, "sendMessage", { chat_id: chat, text, ...(rows && { reply_markup: { inline_keyboard: rows } }) }), Number(b.id) || 0, b.status);
+  } else if (route === "POST /api/admin/adprice") {
+    const chan = Number(b.chan || 0), bot = Number(b.bot || 0);
+    if (![chan, bot].every(n => Number.isInteger(n) && n >= 0 && n <= 1e8)) throw new Bad("Narxni tekshiring.");
+    await run(env, "INSERT INTO adprice(id,chan,bot) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET chan=excluded.chan, bot=excluded.bot", chan, bot);
+  } else if (route === "POST /api/admin/adorder") {
+    const say = (e, chat, text, rows) => tg(e, "sendMessage", { chat_id: chat, text, ...(rows && { reply_markup: { inline_keyboard: rows } }) });
+    return { ok: true, message: await decideAd(env, say, Number(b.id) || 0, !!b.ok, url.origin) };
   } else if (route === "POST /api/admin/contest") {
     const prize = String(b.prize || "").trim(), goal = Number(b.goal);
     if (!prize && !b.goal) await run(env, "DELETE FROM contest");
