@@ -4,7 +4,7 @@ import { PAY_SCHEMA, payInfo, settle } from "./pay.js";
 import { ADS_SCHEMA, adPrices, decideAd } from "./ads.js";
 import { POSTS_SCHEMA, PostError, testPost, savePost, stepPost, duePosts, listPosts, getPost, deletePost } from "./posts.js";
 import SEED, { BANNER } from "./seed.js";
-const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Salomatlik","Bolalar uchun","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
+const CATS = ["Elektronika","Kiyim","Uy-ro'zg'or","Oziq-ovqat","Go'zallik","Salomatlik","Bolalar uchun","Parranda va uy hayvonlari","Qurilish","Avto","Sport","Kitoblar","Boshqa"];
 class Bad extends Error { constructor(m, code = 400) { super(m); this.code = code; } }
 const text = (v, max) => { v = typeof v === "string" ? v.trim() : ""; if (!v || v.length > max) throw new Bad("Maydonlarni tekshiring."); return v; };
 function product(b, withImage) {

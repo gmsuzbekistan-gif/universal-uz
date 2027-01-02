@@ -9,7 +9,7 @@ const cost = (p, l) => som(p.price, l) + (off(p) ? (l === "ru" ? " (старая
 // Ikki til: o'zbek va rus. Egasiga keladigan xabarlar o'zbekcha qoladi.
 const pick = l => (uz, ru) => l === "ru" ? ru : uz;
 const STAT_RU = ["Новый", "Отправлен", "Завершён", "Отменён"];
-const CAT_RU = { "Elektronika": "Электроника", "Kiyim": "Одежда", "Uy-ro'zg'or": "Дом и быт", "Oziq-ovqat": "Продукты", "Go'zallik": "Красота", "Salomatlik": "Здоровье", "Bolalar uchun": "Для детей", "Qurilish": "Стройка", "Avto": "Авто", "Sport": "Спорт", "Kitoblar": "Книги", "Boshqa": "Другое" };
+const CAT_RU = { "Elektronika": "Электроника", "Kiyim": "Одежда", "Uy-ro'zg'or": "Дом и быт", "Oziq-ovqat": "Продукты", "Go'zallik": "Красота", "Salomatlik": "Здоровье", "Bolalar uchun": "Для детей", "Parranda va uy hayvonlari": "Птицы и домашние животные", "Qurilish": "Стройка", "Avto": "Авто", "Sport": "Спорт", "Kitoblar": "Книги", "Boshqa": "Другое" };
 const catName = (c, l) => l === "ru" ? CAT_RU[c] || c : c;
 // Ruscha matn kiritilgan bo'lsa, rus tilida o'sha ko'rsatiladi.
 const local = (p, l) => l === "ru" ? { ...p, name: p.name_ru || p.name, descr: p.descr_ru || p.descr } : p;
