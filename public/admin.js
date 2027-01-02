@@ -182,8 +182,25 @@ for (const b of $("tabs").children) b.onclick = () => show(b.dataset.tab);
 for (const b of document.querySelectorAll("[data-go]")) b.onclick = () => show(b.dataset.go);
 for (const b of document.querySelectorAll("[data-add]")) b.onclick = () => open(null);
 show("home");
+// Oynada chizilgan, hali saqlanmagan AI rasm.
+let drawn = "";
+const showPic = src => { $("pic").hidden = !src; if (src) $("pic").src = src; else $("pic").removeAttribute("src"); };
+$("file").onchange = async () => { drawn = ""; const f = $("file").files[0]; showPic(f ? await shrink(f) : editing?.img); };
+$("draw").onclick = async () => {
+  const el = $("form").elements, name = el.name.value.trim(), target = editing;
+  if (!name) { $("fmsg").textContent = "Avval mahsulot nomini yozing."; return; }
+  $("draw").disabled = true; $("fmsg").textContent = "Rasm chizilmoqda…";
+  const ok = await act(async () => {
+    const { img } = await send("/api/admin/image", { prompt: ("Internet do'kon uchun mahsulot surati, oq fonda, matnsiz: " + name + ". " + el.descr.value).slice(0, 500) });
+    const done = await sample(img);
+    if (editing !== target) return;
+    drawn = done; $("file").value = ""; showPic(done);
+  }, "fmsg");
+  if (ok && drawn) $("fmsg").textContent = "Rasm tayyor. Qo'yish uchun \"Saqlash\"ni bosing.";
+  $("draw").disabled = false;
+};
 function open(p) {
-  editing = p; $("form").reset(); $("fmsg").textContent = "";
+  editing = p; drawn = ""; $("form").reset(); $("fmsg").textContent = ""; showPic(p?.img);
   if (p) for (const k of ["name", "price", "oldprice", "cat", "seller", "url", "video", "descr", "name_ru", "descr_ru"]) $("form").elements[k].value = p[k] || "";
   $("clearBox").hidden = !p?.pics?.length;
   $("picCount").textContent = p?.pics?.length || 0;
@@ -378,7 +395,7 @@ $("form").onsubmit = async e => {
   const tell = $("tell").checked;
   const ok = await act(async () => {
     d = Object.fromEntries(new FormData($("form")));
-    d.img = f() ? await shrink(f()) : editing?.img || "";
+    d.img = f() ? await shrink(f()) : drawn || editing?.img || "";
     if (editing) d.id = editing.id;
     const files = [...$("more").files];
     if (files.length > 4) throw new Error("Qo'shimcha rasm 4 tadan oshmasin.");
